@@ -199,8 +199,11 @@ jobs:
             # 说清 404 的两种可能，别让人去重配一个本来就对的设置：
             # 本仓库建于 2026-11-15，GitHub 对新仓库强制 immutable subject claim，
             # sub = repo:T-splines@95456842/dsh-llm-resilience@1459101202:ref:...
-            # registry 侧匹配不上就统一回 "package not found"（npm/cli#9969，open，P1）。
-            echo "::error::OIDC token exchange failed (HTTP ${STATUS}). npm says: $(head -c 300 "${BODY_FILE}") — 两种可能：① npm 侧没有 trusted publisher 记录；② 有记录但 sub claim 是 immutable 格式（本仓库建于 2026-07-15 之后，必然是这种），npm registry 匹配不上，见 npm/cli#9969。看上面 "sub claim => " 那行的 immutable_subject 字段即可区分。"
+            # registry 侧匹配不上时统一回 "package not found"（2026-11-28 已验证 immutable sub 本身可以匹配）。
+            # 消息里不能再出现内层双引号：原写法 `看上面 "sub claim => " 那行` 把字符串截断，
+            # `=>` 被 bash 当成重定向——错误路径一执行就生成一个以那句话命名的垃圾文件，注解也被截断。
+            MSG="OIDC token exchange failed (HTTP ${STATUS}). npm says: $(head -c 300 "${BODY_FILE}") — 两种可能：① npm 侧没有（或已过期的）trusted publisher 记录；② 有记录但 Workflow filename / Environment 与 npm 侧不一致。同组织的 dsh-compaction-policy-engine 于 2026-11-28 已验证 immutable sub 可以匹配，不必再怀疑 npm/cli#9969。看上面 'sub claim =>' 那行核对。"
+            echo "::error::${MSG}"
             exit 1
           fi
           node -e 'const b=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log("exchange ok, token fields:", Object.keys(b).join(","))' "${BODY_FILE}"
