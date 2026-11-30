@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Settings page visual refresh.** Checkboxes render as switches; every fallback target is a
+  raised card with a numbered badge and an editable title; provider / model / reasoning effort and
+  the five retry parameters sit in equal-width grids; text links became ghost buttons; the live
+  breaker table shows colored state pills; `<select>` chevrons follow the host theme. Only host
+  design tokens are used (no hard-coded colors) and the shared config-card kit stays vendored
+  unchanged.
+- **The plugin list card shows a localized title, description and icon** (`locale/en.json`,
+  `locale/zh.json`, `icon.svg`) instead of the bare package name.
+
 ## [0.6.0] - 2026-11-25
 
 ### Fixed
