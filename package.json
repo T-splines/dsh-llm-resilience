@@ -6,16 +6,21 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./lib/client.js"
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib",
+    "locale",
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
     "DESIGN.md",
-    "LICENSE"
+    "LICENSE",
+    "icon.svg"
   ],
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -68,5 +73,6 @@
   "engines": {
     "node": ">=20.0.0",
     "dsh": ">=0.2.1-0 <0.3.0-0"
-  }
+  },
+  "icon": "./icon.svg"
 }

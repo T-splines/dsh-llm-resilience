@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model fallback chain",
+    "description": "Per-target retry, stream-safe fallback chains and persistent circuit breaking for flaky LLM gateways."
+  }
+}
