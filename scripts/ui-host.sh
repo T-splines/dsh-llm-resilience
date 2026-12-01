@@ -37,6 +37,14 @@ stop() {
     kill "$(cat "$WORK/web.pid")" 2>/dev/null || true
     rm -f "$WORK/web.pid"
   fi
+  # pid 文件可能已过期（上次 start 没走到写 pid 那步）；端口上还挂着旧宿主的话一并收掉，
+  # 否则下一次 start 会 EADDRINUSE、页面一片空白而不是报错。
+  local stale
+  stale="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)"
+  if [ -n "$stale" ]; then
+    echo "stop: 端口 $PORT 上仍有进程 $stale，结束它" >&2
+    kill $stale 2>/dev/null || true
+  fi
 }
 
 start() {
