@@ -31,6 +31,14 @@ All notable changes to this project are documented here. The format follows
   patch now matches the schema, and a unit test pins every value written in the patch to
   the schema default (verified red when the patch is reverted to `1`).
 
+- **The DSH compatibility range is no longer read two different ways.** `peerDependencies`
+  and `engines.dsh` said `>=0.2.1-0 <0.3.0-0`. The host evaluates that with
+  `semver.satisfies(…, { includePrerelease: true })`, so it accepts `0.2.2-rc.5`; strict
+  semver — npm, `peer-dependency-check`-style tooling, anyone reading the manifest — rejects
+  it, because a prerelease only matches a range whose own tuple it shares. The range is now
+  enumerated per tuple (`>=0.2.1-0 <0.2.2-0 || >=0.2.2-0 <0.3.0-0`), which both evaluators
+  read identically for every released 0.2.x version (0.2.1-rc.5, 0.2.1, 0.2.2-rc.5, 0.2.2,
+  0.2.3 in; 0.3.0-rc.1 and 0.1.9 out) and rejects nothing that was accepted before.
 ### Changed
 
 - The route is shown once (header chip, explanation as its tooltip) instead of twice;
@@ -61,6 +69,13 @@ All notable changes to this project are documented here. The format follows
 - `yaml` as a devDependency (^2.9.1, the version DSH itself ships) for the patch/schema
   test only.
 
+- Two end-to-end scenarios for a real context overflow. A provider reporting it as
+  `400 {"code":"context_length_exceeded"}` must come out of the chain as
+  `CONTEXT_WINDOW_EXCEEDED` — the host's own recovery code — not as `INVALID_REQUEST`,
+  and the chain must neither switch targets nor retry on its own (a different target
+  cannot fit the context either). The second scenario proves the recovery loop works
+  *through the chain*: the host's compaction summary request and the post-compaction retry
+  both go to the same target and succeed, while the second target is never contacted.
 ## [0.6.1] - 2026-11-30
 
 ### Changed

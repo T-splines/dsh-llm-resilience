@@ -115,6 +115,23 @@ const server = createServer(async (req, res) => {
 				);
 			return;
 
+		case '400context':
+			// 线上 2026-11-25：上下文真的超了，provider 用 400 报告。
+			// dsh 的 isContextWindowExceededError 认得出这句话，问题在于它有没有
+			// 机会被调用 —— pi-ai 先看到字面 400，可能已经把它归成 INVALID_REQUEST。
+			res
+				.writeHead(400, { 'content-type': 'application/json' })
+				.end(
+					JSON.stringify({
+						message:
+							"[code=context_length_exceeded] Input is too long: the request exceeds the model's token context limit. Compact the conversation and retry. If compaction also exceeds the limit, shorten the history or start a new session.",
+						type: 'invalid_request_error',
+						code: 'context_length_exceeded',
+						param: 'messages',
+					}),
+				);
+			return;
+
 		case '400genuine':
 			res
 				.writeHead(400, { 'content-type': 'application/json' })

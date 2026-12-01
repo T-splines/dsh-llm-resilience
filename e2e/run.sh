@@ -390,7 +390,7 @@ PY
 	fi
 }
 
-SCENARIOS=(baseline upstream400 genuine400 transient500 exhausted malformed effort-map effort-omit probe-refail drop drop-mid-tool breaker)
+SCENARIOS=(baseline upstream400 genuine400 transient500 exhausted malformed effort-map effort-omit probe-refail drop drop-mid-tool breaker context-overflow context-recovery)
 
 main() {
 	section "准备：独立 DSH_HOME + 临时 profile + 装插件"
@@ -437,6 +437,20 @@ main() {
 	fi
 	if [ -z "$only" ] || [ "$only" = breaker ]; then
 		run_breaker_lifecycle
+	fi
+	# 上下文真的超了：provider 用 400 + context_length_exceeded 报告。宿主认得出这句话
+	# （isContextWindowExceededError），关键是 pi-ai 看到字面 400 后有没有把它归成
+	# INVALID_REQUEST —— 归错了宿主就不会压缩恢复。实测（2026-12-02）：code 原样是
+	# CONTEXT_WINDOW_EXCEEDED，链既不换 target（换 target 修不了超长的上下文）也不在链内重试。
+	if [ -z "$only" ] || [ "$only" = context-overflow ]; then
+		run_case "上下文超了（400 context_length_exceeded）-> 原样抛 CONTEXT_WINDOW_EXCEEDED，不换 target、不在链内重试" \
+			400context ok error 0 CONTEXT_WINDOW_EXCEEDED
+	fi
+	# 同一个故障，但宿主的恢复路径要走通：摘要请求也经这条链发给 target，摘要成功后
+	# 重试成功。全程 fake-b 一次都不该被请求。
+	if [ -z "$only" ] || [ "$only" = context-recovery ]; then
+		run_case "上下文超了 -> 宿主经链压缩 -> 重试成功，fake-b 全程不被打扰" \
+			"400context,ok,ok" ok 8799 0
 	fi
 
 	printf '\n\033[1m结果：%d 通过，%d 失败\033[0m\n' "$pass" "$fail"
