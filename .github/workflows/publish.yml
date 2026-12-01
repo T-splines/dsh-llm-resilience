@@ -146,8 +146,8 @@ jobs:
             || node -e 'console.log(process.argv[1].replace("/","%2f"))' "${PKG}")"
           echo "package=${PKG} escaped=${ESCAPED}"
 
-          ID_TOKEN="$(curl -sS --fail "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
-            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).value')"
+          ID_TOKEN=$(curl -sS --fail "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
+            -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).value')
           if [ -z "${ID_TOKEN}" ]; then
             echo "::error::GitHub returned no OIDC id_token; check the 'id-token: write' permission."
             exit 1
