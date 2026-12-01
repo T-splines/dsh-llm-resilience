@@ -24,3 +24,6 @@ credentials*
 secrets*
 .npmrc
 *.log
+
+# 设置页可视化验证的截图产物（npm run test:ui）
+ui-shots/
