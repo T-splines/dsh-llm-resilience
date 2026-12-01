@@ -59,3 +59,12 @@ jobs:
       - run: npm install --global @deepseek-ai/dsh@0.2.2-rc.5
       - name: Run e2e scenarios
         run: e2e/run.sh
+      # 失败时把假服务日志带出来：场景只打印结论，请求序列（action=/msgs=/tools=）全在
+      # fake-*.log 里，没有它就只能猜。
+      - name: Upload fake-server logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-fake-logs
+          path: /tmp/dsh-llm-resilience-e2e/fake-*.log
+          if-no-files-found: ignore

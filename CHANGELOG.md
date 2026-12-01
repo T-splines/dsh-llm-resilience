@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The context-recovery e2e scenario (`400context,ok,ok` → host compaction → retry through the
+  chain) is opt-in rather than part of the default suite: `E2E_HOST_RECOVERY=1 e2e/run.sh`, or
+  `e2e/run.sh context-recovery`. It verifies the *host's* compaction loop, which only accepts a
+  summary shorter than the content it replaces — a fresh headless session barely has any, and
+  what ends up in that shadow varies by platform: stable on macOS (8/8), fails on the ubuntu CI
+  runner (the 0.6.2 CI run was 13/14 for exactly this reason). `context-overflow`, the scenario
+  that pins the plugin's own contract, stays in the default suite.
+
 ## [0.6.2] - 2026-12-02
 
 ### Fixed

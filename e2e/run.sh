@@ -470,7 +470,13 @@ main() {
 	fi
 	# 同一个故障，但宿主的恢复路径要走通：摘要请求也经这条链发给 target，摘要成功后
 	# 重试成功。全程 fake-b 一次都不该被请求。
-	if [ -z "$only" ] || [ "$only" = context-recovery ]; then
+	#
+	# 这条验证的是**宿主**压缩循环能不能经链跑通，不是插件的契约，所以不在默认套件里：
+	# compaction-basic 只在「摘要比被替换的内容短」时才接受摘要（framedSummaryTokenCount >=
+	# shadowedRouteTokenCount 就抛 summary is not smaller），而 headless 新会话几乎没有可替换的
+	# 内容——阴影里有什么（工具表等）随平台而异，macOS 上稳定通过，ubuntu runner 上会失败。
+	# 按名字单跑始终可用：e2e/run.sh context-recovery；整套带上它：E2E_HOST_RECOVERY=1 e2e/run.sh
+	if [ "$only" = context-recovery ] || { [ -z "$only" ] && [ "${E2E_HOST_RECOVERY:-}" = "1" ]; }; then
 		run_case "上下文超了 -> 宿主经链压缩 -> 重试成功，fake-b 全程不被打扰" \
 			"400context,ok,ok" ok 8799 0
 	fi
