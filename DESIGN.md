@@ -321,6 +321,22 @@ effort scenarios with the exact user-reported error
 passes all 12. That comparison is the acceptance rule for every new scenario: **if it
 cannot go red on the old version, it is not testing anything.**
 
+### Settings page in a real browser (`npm run test:ui`)
+
+The settings card is CSS, and its bugs are box-model bugs: a `display:block` section whose
+`gap` never applied, `<input>` left as `content-box` so `width:100%` overflowed its grid
+cell by 22px, a switch whose off-state track was the same colour as the card, a kit rule
+pointing at a `--dsw-*` token that does not exist in DSH 0.2.2. None of that is visible to
+`node --test`. `scripts/ui-host.sh` boots an isolated `DSH_HOME` with the working tree
+linked in and three fake providers; `scripts/ui-shot.mjs` opens the page in Playwright for
+each of `zh-CN` / `en-US` × light / dark — **theme is switched through the real path**
+(account menu → Settings → General → Appearance) and asserted via `data-ds-theme-source`
+— and fails on any console error, any horizontal overflow, a switch that is not 36×20, or
+any `var(--…)` in `client.js` that does not resolve on the card. The first cell also
+replays a real edit: add → blocked by validation → discard → disable a target → rename →
+save → reload → value persists → restore. `0.6.1` fails it on overflow and on the missing
+token; `0.6.2` passes all four cells and a 1024px-wide window.
+
 ## 12. Known limitations and open questions
 
 1. **Wrapper vs core patch.** The wrapper is verified on an isolated DSH. Nested

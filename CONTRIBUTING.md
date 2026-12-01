@@ -10,12 +10,34 @@ Requirements: Node.js 20+.
 ```bash
 git clone https://github.com/T-splines/dsh-llm-resilience.git
 cd dsh-llm-resilience
-npm install   # installs the public DSH peer packages used by the tests
+npm install   # installs the public DSH peer packages used by the tests, plus `yaml` (one test parses cordis.patch.yml)
 npm test
 ```
 
 The tests use `node --test` and local fakes; no DSH instance is required for the unit suite.
 End-to-end smoke instructions are in [DESIGN.md](DESIGN.md).
+
+### Verifying the settings page in a real browser
+
+The settings card is CSS, and its bugs are box-model bugs (a `gap` on a `display:block`
+section, an `<input>` left as `content-box`, a token that does not exist in the host theme).
+`node --test` cannot see any of that. Before shipping a change to `lib/client.js`:
+
+```bash
+# 1. an isolated DSH_HOME with this working tree linked in — never your real profile
+scripts/ui-host.sh start                 # prints http://127.0.0.1:8787/?token=…
+
+# 2. Playwright: zh-CN/en-US × light/dark, theme via Settings → General → Appearance.
+#    Fails on console errors, horizontal overflow, missing --dsw-* tokens; replays an edit→save→reload.
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright \
+  node scripts/ui-shot.mjs "$(scripts/ui-host.sh url)" ui-shots
+#    (or `npm install && npx playwright install chromium` and drop PLAYWRIGHT_MODULE)
+
+scripts/ui-host.sh stop
+```
+
+`npm run test:ui` does all three steps. Screenshots and `report.json` land in `ui-shots/`
+(git-ignored) — look at them, do not just read the exit code.
 
 ## Pull requests
 

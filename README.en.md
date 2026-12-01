@@ -295,16 +295,22 @@ half-open --(probe fails)--> open for another lock window
 
 ## Settings page
 
-Plugins → Installed → `@magic6/dsh-llm-resilience` → **Model fallback chain**:
+Plugins → Installed → `@magic6/dsh-llm-resilience` → **Model fallback chain** (the card sits
+below the README):
 
-- per-target rows: enabled, provider, model (read-only dropdowns from the session model
-  catalog), reasoning effort, label, retry parameters, move up/down, delete, add; the
-  effort dropdown lists declared levels first, then standard levels, with `auto` meaning
-  "follow the session";
+- one card per target: enable switch, label, provider, model (dropdowns from the session
+  model catalog), reasoning effort, five retry parameters, move up/down, delete; the effort
+  dropdown lists declared levels first, then standard levels, with `auto` meaning "follow the
+  session";
 - retry-plan tooltip: one line per retry, with the jitter range when `jitter > 0`;
-- breaker and budget fields;
+- breaker and budget fields, with a human-readable hint next to millisecond values
+  (`600000` → `≈ 10min`);
+- Save / Discard are pinned to the bottom of the scroll area, so editing the first target
+  does not mean scrolling past the whole chain to save;
 - live runtime state polled from the host (`closed / open / half-open / probing`, remaining
   lock time, consecutive failures and lock count);
+- light and dark themes use only the host's design tokens and follow
+  Settings → General → Appearance;
 - non-loopback browsers get the host's memory-state view and the card says so instead of
   rendering plugin defaults as if they were the deployed policy.
 
@@ -325,14 +331,17 @@ Plugins → Installed → `@magic6/dsh-llm-resilience` → **Model fallback chai
 ## Tests
 
 ```bash
-npm test
+npm test          # 118 cases, no dsh required
+npm run test:e2e  # real host + fake providers, see DESIGN.md
+npm run test:ui   # settings page in a real browser × language × theme, see CONTRIBUTING.md
 ```
 
-90 cases cover backoff/jitter, error classification, chain validation, adapter execution,
-streaming safety, step-replay rotation, breaker persistence and multi-process merging,
-global budgets, background probing, settings-client pure functions and the replay envelope
-(including the legacy package name). End-to-end smoke runs on an isolated `DSH_HOME` with a
-fake OpenAI-compatible server are described in [DESIGN.md](DESIGN.md).
+The unit cases cover backoff/jitter, error classification, chain validation, adapter
+execution, streaming safety, step-replay rotation, breaker persistence and multi-process
+merging, global budgets, background probing, settings-client pure functions, bundle-patch
+values matching schema defaults, and the replay envelope (including the legacy package
+name). End-to-end smoke runs on an isolated `DSH_HOME` with a fake OpenAI-compatible server
+are described in [DESIGN.md](DESIGN.md).
 
 ## Tested platforms
 

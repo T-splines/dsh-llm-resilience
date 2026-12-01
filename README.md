@@ -289,15 +289,17 @@ half-open --(探活无定论)--> 解锁，交回真实流量判断
 
 ## 设置页
 
-Plugins → Installed → `@magic6/dsh-llm-resilience` → **Model fallback chain**：
+Plugins → Installed → `@magic6/dsh-llm-resilience` → **模型回退链**（卡片在 README 下方）：
 
-- 每个 target 一行：启用、provider、model（从会话模型目录读出的只读下拉）、思考强度、
-  显示名、重试参数、上下移动、删除、新增；思考强度下拉会先列该模型声明的档位，再补
+- 每个 target 一张卡：启用开关、显示名、provider、model（从会话模型目录读出的下拉）、
+  思考强度、五个重试参数、上下移动、删除；思考强度下拉会先列该模型声明的档位，再补
   标准档位，`auto` 表示跟随会话；
 - 「重试计划」悬停：每次重试一行，`jitter > 0` 时显示区间；
-- 熔断与全局预算字段；
+- 熔断与全局预算字段；毫秒字段旁给换算提示（`600000` → `≈ 10min`）；
+- 「保存 / 放弃改动」钉在滚动区底部：改第 1 条目标时不用滚过整条链去找保存；
 - 「运行状态」每 4 秒从宿主读取：`closed / open / half-open / probing`、剩余锁定时间、
   连败与累计锁次数；
+- 浅色 / 深色主题都只用宿主的设计 token，跟随 设置 → 通用设置 → 外观；
 - 非环回浏览器拿到的是宿主内存态视图，卡片会明说，而不是把插件默认值当成部署策略。
 
 ## 边界与不做的事
@@ -314,11 +316,14 @@ Plugins → Installed → `@magic6/dsh-llm-resilience` → **Model fallback chai
 ## 测试
 
 ```bash
-npm test
+npm test          # 118 个用例，不需要 dsh
+npm run test:e2e  # 真宿主 + 假 provider，见 DESIGN.md
+npm run test:ui   # 设置页可视化验证：真浏览器 × 语言 × 主题，见 CONTRIBUTING.md
 ```
 
-90 个用例覆盖退避/抖动、错误分类、链校验、适配器执行、流式安全、整步重放轮转、熔断持久化
-与多进程合并、全局预算、后台探活、设置页纯函数，以及 replay 信封（含旧包名兼容）。
+单元测试覆盖退避/抖动、错误分类、链校验、适配器执行、流式安全、整步重放轮转、熔断持久化
+与多进程合并、全局预算、后台探活、设置页纯函数、bundle patch 与 schema 默认值一致，
+以及 replay 信封（含旧包名兼容）。
 隔离 `DSH_HOME` + 假 OpenAI-compatible server 的端到端冒烟见 [DESIGN.md](DESIGN.md)。
 
 ## 支持的平台
