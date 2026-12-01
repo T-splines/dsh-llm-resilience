@@ -123,9 +123,13 @@ start() {
       - { enabled: true, provider: deepseek-cloud, model: deepseek-flash, label: dsc }
 YAML
 
-  # </dev/null + disown：后台进程不能继承调用方的 stdout，否则 `$(scripts/ui-host.sh start)`
-  # 这类管道捕获会一直等到 dsh 退出才返回。
-  ( cd "$WORK" && nohup "$DSH_BIN" --profile "$PROFILE" --no-open --host 127.0.0.1 --port "$PORT" >"$WORK/web.log" 2>&1 </dev/null & echo $! >"$WORK/web.pid" )
+  # 后台进程不能继承调用方的 stdout，否则 `$(scripts/ui-host.sh start)` 这类管道捕获会一直等到
+  # dsh 退出才返回。注意重定向必须落在 exec 掉的进程上：`cd X && nohup dsh … &` 让整个
+  # `cd && nohup` 列表异步，那个子 shell 本身仍抓着继承来的 stdout，等 dsh 退出时才松手
+  # （2026-12-02 实测：宿主早就就绪，捕获却永远不返回）。exec 之后子 shell 被 dsh 顶替，
+  # 重定向覆盖掉继承的 fd，`$!` 也仍是 dsh 的 pid。
+  ( cd "$WORK" && exec nohup "$DSH_BIN" --profile "$PROFILE" --no-open --host 127.0.0.1 --port "$PORT" >"$WORK/web.log" 2>&1 </dev/null ) &
+  echo $! >"$WORK/web.pid"
   disown 2>/dev/null || true
   local i url=""
   for i in $(seq 1 60); do

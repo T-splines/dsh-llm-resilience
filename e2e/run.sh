@@ -193,11 +193,26 @@ run_case() {
 # ── 假服务器 / dsh 调用的薄封装（跨轮次场景复用）─────────────────────────────
 PA=""; PB=""
 _start_servers() {
+	# 上次 Ctrl-C 或手工探针留下的假服务会占着端口：本次的服务 EADDRINUSE 起不来，场景
+	# 却会悄悄打到残留服务上，报出一串莫名的失败（2026-12-02 实际踩到）。先清掉端口。
+	local port pid i a b
+	for port in "$PORT_A" "$PORT_B"; do
+		for pid in $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null); do kill "$pid" 2>/dev/null; done
+	done
 	SCRIPT="$1" PORT="$PORT_A" LOG_REQUESTS=1 node "$REPO/e2e/fake-llm-server.mjs" > "$WORK/fake-a.log" 2>&1 &
 	PA=$!
 	SCRIPT="$2" PORT="$PORT_B" LOG_REQUESTS=1 node "$REPO/e2e/fake-llm-server.mjs" > "$WORK/fake-b.log" 2>&1 &
 	PB=$!
-	sleep 0.8
+	# 起不来就立刻报，不要让场景去打一个不存在的服务（任何 HTTP 状态码都算活着）。
+	for i in $(seq 1 30); do
+		a=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT_A/" 2>/dev/null)
+		b=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT_B/" 2>/dev/null)
+		if [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "000" ] && [ "$b" != "000" ]; then return 0; fi
+		sleep 0.1
+	done
+	echo "假服务没起来（端口 $PORT_A / $PORT_B）：" >&2
+	tail -3 "$WORK/fake-a.log" "$WORK/fake-b.log" >&2
+	exit 1
 }
 _stop_servers() {
 	[ -n "$PA" ] && kill "$PA" 2>/dev/null

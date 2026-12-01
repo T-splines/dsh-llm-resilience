@@ -76,7 +76,14 @@ All notable changes to this project are documented here. The format follows
   cannot fit the context either). The second scenario proves the recovery loop works
   *through the chain*: the host's compaction summary request and the post-compaction retry
   both go to the same target and succeed, while the second target is never contacted.
-## [0.6.1] - 2026-11-30
+
+- Both harnesses now fail loudly instead of misbehaving when a previous run left something
+  behind. `e2e/run.sh` frees its fake-server ports before starting and aborts if either
+  server does not come up (a stale listener used to receive the scenarios silently — the
+  run then reported four failures that had nothing to do with the code). `ui-host.sh start`
+  returns as soon as the host prints its URL even when its output is captured with
+  `$(…)` — the `cd … && nohup dsh … &` form left a subshell holding the captured stdout
+  open for the lifetime of the host.## [0.6.1] - 2026-11-30
 
 ### Changed
 
