@@ -4,6 +4,63 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-02
+
+### Fixed
+
+- **The settings page no longer overflows horizontally or glues controls together.** The
+  0.6.1 visual refresh was shipped without being looked at in a real browser. Measured
+  with Playwright against a real host: every section was `display:block`, so its `gap` never
+  applied and switches sat flush against the inputs above them; `<input>` elements kept the
+  browser's `content-box` sizing (the host's reset only covers `<select>`), so a
+  `width:100%` input was 22px wider than its grid cell and the card's right edge — "Add
+  target", "Reasoning effort", "Jitter" — was clipped; field labels were inline elements
+  that only happened to wrap; and the off-state switch track used the card's own background
+  colour, which in dark mode read as a broken checkbox. Sections are now real flex columns,
+  inputs/selects/buttons are `border-box`, fields are explicit columns, and the switch
+  matches the host's own 36×20 control (`brand-primary` / `label-primary-foreground` /
+  `switch-thumb`).
+- **Validation errors are red.** The shared config-card kit referenced
+  `--dsw-alias-label-error`, a token that does not exist in DSH 0.2.2 (checked against all
+  440 tokens the host exposes, in both themes), so `.ccError` text never rendered in the
+  error colour. The vendored copy now uses `--dsw-alias-state-error-primary`.
+- **Fresh installs no longer carry `probe.maxTokens: 1` in the bundle patch.** 0.5.6 moved
+  the schema default to `256` — a probe budget of `1` is spent entirely on reasoning and
+  the probe reports a healthy target as broken — but left `cordis.patch.yml` at `1`, and
+  which value a new user ended up with depended on how the host composed the layers. The
+  patch now matches the schema, and a unit test pins every value written in the patch to
+  the schema default (verified red when the patch is reverted to `1`).
+
+### Changed
+
+- The route is shown once (header chip, explanation as its tooltip) instead of twice;
+  "Enable plugin" is a host-style row with a sub-hint; every section shares one header
+  treatment; the reasoning-effort note is one sentence instead of a paragraph.
+- Millisecond fields show a conversion hint (`600000` → `≈ 10min`, `10000` → `≈ 10s`).
+- **Save / Discard are pinned to the bottom of the scroll area**, and "Saved" dismisses
+  itself after 2.5 s. Editing the first of four targets no longer means scrolling ~1500px
+  to reach the save button.
+- When five numeric columns would be squeezed below ~120px each (a 1024px-wide window
+  gives a 662px card), the retry grid wraps to three columns via a container query.
+- Field labels are 12px `label-secondary` (were 11px `label-tertiary`, hard to read in dark
+  mode).
+
+### Added
+
+- **`npm run test:ui`** — settings-page verification in a real browser. `scripts/ui-host.sh`
+  boots an isolated `DSH_HOME` with the working tree linked in; `scripts/ui-shot.mjs` runs
+  `zh-CN` / `en-US` × light / dark, switching the theme through the real path
+  (Settings → General → Appearance, asserted via `data-ds-theme-source`), and fails on any
+  console error, any horizontal overflow, a switch that is not 36×20, or any `var(--…)` in
+  `client.js` that does not resolve on the card. It also replays a real edit: add a target →
+  blocked by validation → discard → disable a target → rename → save → reload → value
+  persists → restore. `0.6.1` fails it on overflow and on the missing token; `0.6.2` passes
+  all four cells plus a 1024px-wide window. Playwright is not a runtime dependency: point
+  `PLAYWRIGHT_MODULE` at an existing install, or `npm install && npx playwright install
+  chromium`. See CONTRIBUTING.md.
+- `yaml` as a devDependency (^2.9.1, the version DSH itself ships) for the patch/schema
+  test only.
+
 ## [0.6.1] - 2026-11-30
 
 ### Changed
