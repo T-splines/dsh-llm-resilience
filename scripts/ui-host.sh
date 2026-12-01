@@ -16,6 +16,7 @@
 #   UI_WORK  工作目录（默认 /tmp/dsh-llm-resilience-ui）
 #   UI_PORT  监听端口（默认 8787）
 #   DSH_BIN  dsh 可执行文件（默认 PATH 里的 dsh）
+#   UI_PLUGIN_SPEC  装什么（默认工作树源码；可指向 npm pack 出的 .tgz）
 set -eu
 LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,6 +28,9 @@ DSH_BIN="${DSH_BIN:-$(command -v dsh || echo "$HOME/.npm-global/lib/node_modules
 # 不会自动生成，`--dump-config` 直接报 "profile does not exist"。隔离靠 DSH_HOME，
 # 不靠名字。
 PROFILE=web
+# 默认 link: 工作树源码（改完立刻想看）；要验证「用户装到的 tarball」，指向 npm pack 的产物：
+#   UI_PLUGIN_SPEC="$PWD/magic6-dsh-llm-resilience-0.6.2.tgz" scripts/ui-host.sh start
+PLUGIN_SPEC="${UI_PLUGIN_SPEC:-$REPO}"
 
 stop() {
   if [ -f "$WORK/web.pid" ]; then
@@ -48,7 +52,7 @@ start() {
   local prof="$DSH_HOME/profiles/$PROFILE"
   [ -d "$prof" ] || { echo "无法创建临时 profile: $prof" >&2; exit 1; }
   local install_log="$WORK/plugin-install.log"
-  if ! ( cd "$prof" && "$DSH_BIN" plugin --profile "$PROFILE" add "$REPO" ) >"$install_log" 2>&1; then
+  if ! ( cd "$prof" && "$DSH_BIN" plugin --profile "$PROFILE" add "$PLUGIN_SPEC" ) >"$install_log" 2>&1; then
     echo "插件安装失败（原话如下）：" >&2; cat "$install_log" >&2; exit 1
   fi
 
