@@ -199,12 +199,19 @@ _start_servers() {
 	for port in "$PORT_A" "$PORT_B"; do
 		for pid in $(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null); do kill "$pid" 2>/dev/null; done
 	done
+	# kill 是异步的：端口没真正释放就起服务，新服务会 EADDRINUSE 死掉，而 readiness 轮询
+	# 可能先被垂死的旧服务应答——等端口真空出来再启动。
+	for i in $(seq 1 50); do
+		if ! lsof -nP -iTCP:"$PORT_A" -iTCP:"$PORT_B" -sTCP:LISTEN -t >/dev/null 2>&1; then break; fi
+		sleep 0.1
+	done
 	SCRIPT="$1" PORT="$PORT_A" LOG_REQUESTS=1 node "$REPO/e2e/fake-llm-server.mjs" > "$WORK/fake-a.log" 2>&1 &
 	PA=$!
 	SCRIPT="$2" PORT="$PORT_B" LOG_REQUESTS=1 node "$REPO/e2e/fake-llm-server.mjs" > "$WORK/fake-b.log" 2>&1 &
 	PB=$!
 	# 起不来就立刻报，不要让场景去打一个不存在的服务（任何 HTTP 状态码都算活着）。
 	for i in $(seq 1 30); do
+		if grep -q EADDRINUSE "$WORK/fake-a.log" "$WORK/fake-b.log" 2>/dev/null; then break; fi
 		a=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT_A/" 2>/dev/null)
 		b=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT_B/" 2>/dev/null)
 		if [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "000" ] && [ "$b" != "000" ]; then return 0; fi
