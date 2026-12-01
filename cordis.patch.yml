@@ -20,7 +20,9 @@
         # 保留配置但不参与链（设置页可切换）。
         targets: []
         # 每个 target 连败 failureThreshold 次后锁 lockMs；锁到期后先做一次最小
-        # chat 探活（maxTokens: 1），成功才恢复使用，失败再锁一轮。
+        # chat 探活，成功才恢复使用，失败再锁一轮。探活预算留 256 token：推理模型会把
+        # 更小的预算全花在思考上、返回空内容，探针于是永远判 target 不健康（0.5.6 修过，
+        # 这里必须与 lib/config.js 的默认值一致 —— test/config.test.js 钉住两者相等）。
         breaker:
           failureThreshold: 5
           lockMs: 3600000
@@ -29,7 +31,7 @@
             # true：锁到期的 target 本次请求直接跳过，后台探活，下次请求使用结果。
             background: false
             timeoutMs: 10000
-            maxTokens: 1
+            maxTokens: 256
             prompt: 'ping'
           stateFile: '$DSH_HOME/storages/llm-resilience/state.json'
         # 单次请求的全局预算；跨 target、跨重试累计，0 表示不限制。

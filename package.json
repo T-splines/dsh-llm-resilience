@@ -75,5 +75,8 @@
     "node": ">=20.0.0",
     "dsh": ">=0.2.1-0 <0.3.0-0"
   },
+  "devDependencies": {
+    "yaml": "^2.9.1"
+  },
   "icon": "./icon.svg"
 }
