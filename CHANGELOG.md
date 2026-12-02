@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `publish.yml` is now the shared release workflow, byte-identical across the three
+  `@magic6/dsh-*` repositories (`contents: write`, a Release step, and a gate that creates
+  the GitHub Release whenever the tests and the version gate passed and the version is on
+  npm — including the laptop-fallback path, which used to skip the Release; that is why
+  0.6.2 has none). CONTRIBUTING no longer tells you to wait for npm/cli#9969: recreating the
+  npm trusted-publisher record is the fix (verified on dsh-compaction-policy-engine).
 - The context-recovery e2e scenario (`400context,ok,ok` → host compaction → retry through the
   chain) is opt-in rather than part of the default suite: `E2E_HOST_RECOVERY=1 e2e/run.sh`, or
   `e2e/run.sh context-recovery`. It verifies the *host's* compaction loop, which only accepts a

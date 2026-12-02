@@ -65,10 +65,16 @@ token silently dying is what produced the 2026-11-24 release failure, so this
 repository publishes through **OIDC trusted publishing** from GitHub Actions and
 keeps no token anywhere.
 
-The whole flow is: bump `package.json` + move `CHANGELOG.md` to the same version,
-commit, tag `vX.Y.Z`, push the tag. `.github/workflows/publish.yml` does the rest
-(it also refuses to publish when the tag, `package.json` and the CHANGELOG top
-section disagree).
+The whole flow is: bump `package.json` + fold the `[Unreleased]` section of
+`CHANGELOG.md` into `[X.Y.Z]`, commit, tag `vX.Y.Z`, push the tag.
+`.github/workflows/publish.yml` does the rest: tests, version gate, OIDC publish, and
+the GitHub Release. It refuses to publish when the tag, `package.json` and the first
+`## [` section of the CHANGELOG disagree.
+
+`publish.yml` is **the same file byte for byte** in the three `@magic6/dsh-*`
+repositories (`dsh-llm-resilience`, `dsh-compaction-policy-engine`,
+`dsh-web-fallback-chain`); the package name is read from `package.json`. Change it in
+all three or not at all — `diff` between the copies must stay empty.
 
 ```bash
 # 1. version + changelog in one commit
@@ -150,7 +156,8 @@ causes. The `sub claim =>` annotation does:
 
 Since 15 July 2026 GitHub issues *immutable subject claims* for new repositories:
 `repo:OWNER@<id>/REPO@<id>:ref:...` instead of `repo:OWNER/REPO:ref:...`. npm's registry
-does not match the immutable form and answers with the same "package not found" body
+could not match the immutable form against trusted-publisher records created before it
+stored repository IDs, and answers with the same "package not found" body
 ([npm/cli#9969](https://github.com/npm/cli/issues/9969), open, Priority 1). Every
 `T-splines/*` repo created on or after that date is affected; older ones (for example
 `T-splines/AI_Reader`) still carry `immutable=False` and publish through OIDC fine.
@@ -160,10 +167,15 @@ It cannot be switched off from the repository: `PUT
 `{"use_default":false,"use_immutable_subject":false}` answers `201` with an empty body and
 a follow-up `GET` still reports `true`.
 
-So when `immutable_subject` is `true`, re-checking the npm form is wasted effort — the
-configuration can be perfect and the exchange still 404s. Publish with the token in
-macOS Keychain (`scripts/npm-publish-keychain.sh`) until npm fixes #9969; this workflow
-needs no change to take over again afterwards.
+When `immutable_subject` is `true` and the exchange 404s, the cause is the **age of the
+npm record**: a trusted publisher added before npm stored repository IDs has nothing to
+match the immutable `sub` against. Re-checking the form is wasted effort; delete the
+publisher on npmjs.com and add it again (npm now records the IDs). That is exactly how
+`dsh-compaction-policy-engine` went from 404 to `201` on 2026-11-28; as of 2026-12-02
+`dsh-llm-resilience` and `dsh-web-fallback-chain` still return 404 for this reason.
+Until a record is recreated, publishing from a laptop with the Keychain token
+(`scripts/npm-publish-keychain.sh`) is the fallback — and the workflow, finding the
+version already on npm, skips the publish step but **still creates the GitHub Release**.
 
 When `immutable_subject` is `false`, confirm the settings with
 `npm trust list @magic6/<name>` (npm ≥ 11.15, needs an interactive `npm login`), which

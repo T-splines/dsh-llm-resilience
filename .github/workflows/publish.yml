@@ -1,5 +1,10 @@
 # 发布到 npmjs.com —— 走 OIDC trusted publishing，不用任何长期 token。
 #
+# ★ 这是 T-splines 下三个 @magic6/dsh-* 插件仓库共用的**同一份** publish.yml：
+#   dsh-llm-resilience / dsh-compaction-policy-engine / dsh-web-fallback-chain
+#   包名从 package.json 读、仓库名从 GITHUB_REPOSITORY 读，所以文件逐字相同。
+#   改它就三处同步（diff 必须为空），别在单个仓库里分叉。
+#
 # 为什么不用 NPM_TOKEN（2026-11-24 事故）：
 #   本机 ~/.npmrc 里那把 classic token 在 11-22 还能发 0.5.5，11-24 起所有
 #   需要鉴权的端点一律 401；npm 官方文档现在的口径是「2025-11 起只支持
@@ -10,25 +15,40 @@
 # OIDC 用工作流自己的短时身份换发布凭据：没有 token 可泄露、没有 90 天轮换、
 #   也不会再出现「发版前才发现 token 过期」。
 #
-# 2026-11-28 实测（更新 11-25 的"这条路走不通"结论）：
-#   同组织的 dsh-compaction-policy-engine 的 Publish run 里，npm 的 OIDC 交换端点对
-#   同格式的 immutable subject claim（repo:T-splines@…/dsh-llm-resilience@…:ref:…）返回了
-#   HTTP 201 + {"created","expires","token"} —— npm 侧已能匹配，npm/cli#9969 不再是阻塞。
-#   但**本包**在同一次 run 里的探测是 404 {"message":"OIDC token exchange error - package not found"}
-#   （left-pad 基线同为 404，说明这就是"没配置"的标准文案）：本包的 trusted publisher
-#   在 npmjs.com 上没配或已过期。按下文配好即自动接管。
-#   另：探测脚本原先只认 200，端点成功回 201 时会把成功判成失败（已修）。
-#   配好之前，发版仍走本机 token（Keychain npm-token-oss + scripts/npm-publish-keychain.sh）。
+# ✅ 2026-11-28 实测：OIDC 这条路是通的（dsh-compaction-policy-engine v0.5.15 起），
+#   trusted publisher 已配且能匹配。GitHub 自 2026-07-15 起对新仓库强制 immutable
+#   subject claim：
+#     sub = repo:T-splines@<仓库数字ID>/<仓库名>@<仓库数字ID>:ref:refs/tags/vX.Y.Z
+#   2026-11-25 曾判定 npm registry 匹配不上这种 sub、一律回 "package not found"
+#   （npm/cli#9969），并实测 GitHub 不让关 immutable。2026-11-28 的 Publish run 里，
+#   交换端点对同一个 immutable sub 返回 HTTP 201 + {"created","expires","token"}
+#   —— npm 侧已能匹配。那次仍然没自动发出去，唯一原因是探测脚本只认 200，
+#   把 201 判成了失败（已修）。
+#   ⚠ 哪个包的探针还是 404，就是哪个包在 npm 侧的 trusted publisher 记录没按新形状
+#   存（2026-12-02 实测：dsh-llm-resilience、dsh-web-fallback-chain 仍是 404）。
+#   修法只在 npm 网站，不在这个文件里（见下）。
 #
-# 一次性人工前置（本包目前缺这一步；配好后 2 天内要完成一次成功发布，否则过期要重建）：
-#   npmjs.com → Packages → @magic6/dsh-llm-resilience → Settings → Trusted publishing
+#   三条路径都走这一个文件：
+#     A. tag 一推 → 测试/版本门 → OIDC 发 npm → 建 Release（正常路径）
+#     B. 本机 token 先发了 npm、再推 tag → 探针 404 或版本已存在 → 跳过发布 →
+#        **仍然建 Release**（2026-12-02 之前这里会跳过，dsh-llm-resilience v0.6.2
+#        因此没有 Release）
+#     C. 发布失败 → 不建 Release，job 红（绝不给 npm 上没有的版本建 Release）
+#   本机 token（Keychain npm-token-oss + scripts/npm-publish-keychain.sh）只作兜底。
+#
+# 一次性人工前置（每个包各做一次）：
+#   npmjs.com → Packages → <本包> → Settings → Trusted publishing
 #   Provider: GitHub Actions
 #   Organization or user: T-splines
-#   Repository:           dsh-llm-resilience
+#   Repository:           <本仓库>
 #   Workflow filename:    publish.yml
 #   Environment:          （留空）
+#   ⚠ 配置建好后必须在 2 天内完成第一次成功发布，否则配置过期要重建。
+#   ⚠ 老记录（2026-11 之前建的）没存仓库数字 ID，immutable sub 匹配不上 → 删掉重新添加。
 #
-# 发版流程：改 package.json version + CHANGELOG → commit → git tag vX.Y.Z → push tag。
+# 发版流程：改 package.json version + 把 CHANGELOG 的 [Unreleased] 折成 [X.Y.Z]
+#   → commit → git tag vX.Y.Z → push tag。门禁要求 CHANGELOG 第一个 `## [` 小节
+#   就是 package.json 的版本（tag 时不能还留着 [Unreleased]）。
 name: Publish
 
 on:
@@ -42,7 +62,11 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  # `write` 而不是 `read`：同一个工作流还要建 GitHub Release。
+  # 这一点曾经漏掉，代价是 dsh-compaction-policy-engine 从 v0.5.6 到 v0.5.13
+  # 只发了 npm、没发 Release，而 dshmarket 是从 Release tag 读版本的 ——
+  # 页面上永远停在旧版（没有 Release 时它退化成从 commits 猜）。
+  contents: write
   # ↓ 这一行是 OIDC 的全部秘密：允许工作流向 npm 证明「我是这个仓库的这个工作流」。
   id-token: write
 
@@ -86,9 +110,11 @@ jobs:
           fi
 
       - name: Full test suite
+        id: test
         run: npm install --no-audit --no-fund && npm test
 
       - name: Check version consistency (tag == package.json == CHANGELOG top)
+        id: version
         shell: bash
         run: |
           set -euo pipefail
@@ -102,7 +128,7 @@ jobs:
           fi
           TOP="$(grep -m1 '^## \[' CHANGELOG.md | sed -E 's/^## \[([^]]+)\].*/\1/')"
           if [ "${TOP}" != "${VERSION}" ]; then
-            echo "::error::CHANGELOG top section (${TOP}) != package.json version (${VERSION})"
+            echo "::error::CHANGELOG top section (${TOP}) != package.json version (${VERSION}). Fold [Unreleased] into [${VERSION}] before tagging."
             exit 1
           fi
           echo "VERSION=${VERSION}" >> "${GITHUB_ENV}"
@@ -114,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           PKG="$(node -p "require('./package.json').name")"
-          # 发版时先用本机 token 发了、再推 tag 触发这里，是最常见的路径。
+          # 发版时先用本机 token 发了、再推 tag 触发这里，是兜底路径。
           # 那种情况下 OIDC 步骤必然失败（见文首关于 npm/cli#9969 的说明），
           # 但「这个版本已经发布了」不是失败 —— 直接跳过，别把发版记录染红。
           if npm view "${PKG}@${VERSION}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
@@ -126,6 +152,7 @@ jobs:
           fi
 
       - name: Probe the OIDC token exchange (fails loudly with the registry's own words)
+        id: probe
         if: steps.exists.outputs.already != 'true'
         shell: bash
         env:
@@ -157,7 +184,7 @@ jobs:
           CLAIMS="$(node -e 'const p=JSON.parse(Buffer.from(process.argv[1].split(".")[1],"base64url").toString());console.log(JSON.stringify({aud:p.aud,sub:p.sub,repository:p.repository,ref:p.ref,job_workflow_ref:p.job_workflow_ref}))' "${ID_TOKEN}")"
           echo "oidc claims: ${CLAIMS}"
           echo "::warning::OIDC claims => ${CLAIMS}"
-          echo "::warning::npm 侧必须与此一致：Organization or user=T-splines, Repository=dsh-llm-resilience, Workflow filename=publish.yml, Environment=（留空）"
+          echo "::warning::npm 侧必须与此一致：Organization or user=${GITHUB_REPOSITORY_OWNER}, Repository=${GITHUB_REPOSITORY#*/}, Workflow filename=publish.yml, Environment=（留空）"
 
           # sub 是 npm 匹配 trusted publisher 时真正比对的 claim。
           # GitHub 自 2026-07-15 起对新仓库启用 immutable subject claim，
@@ -172,12 +199,13 @@ jobs:
           echo "sub claim: ${SUB_CHECK}"
           echo "::warning::sub claim => ${SUB_CHECK}"
 
-          # 同时探另外两个包：如果它们 200 而本包 404，说明 trusted publisher 配到了
-          # 别的包上（或本包的 workflow 文件名/环境对不上），一眼就能区分。
+          # 同时探同组织另外两个包（三个仓库共用这份文件，列表就是这三个）：
+          # 如果它们 200 而本包 404，说明 trusted publisher 配到了别的包上
+          # （或本包的 workflow 文件名/环境对不上），一眼就能区分。
           # 含一个**确定没配** trusted publisher 的基线包（left-pad）：
           #   基线也是 404 => 「package not found」就是「没配置」的标准文案，本包确实没配上
           #   基线不是 404 => 我们的 404 另有含义，别急着让人重配
-          for OTHER in "@magic6/dsh-web-fallback-chain" "@magic6/dsh-compaction-policy-engine" "@magic6/dsh-llm-resilience" "left-pad"; do
+          for OTHER in "@magic6/dsh-llm-resilience" "@magic6/dsh-web-fallback-chain" "@magic6/dsh-compaction-policy-engine" "left-pad"; do
             ESC="${OTHER/@/%40}"
             ESC="${ESC/\//%2f}"
             CODE="$(curl -sS -o /tmp/x.json -w '%{http_code}' -X POST \
@@ -193,22 +221,22 @@ jobs:
             -H "Authorization: Bearer ${ID_TOKEN}" || true)"
           echo "exchange HTTP ${STATUS}"
           echo "exchange body: $(head -c 400 "${BODY_FILE}")"
-          # 端点成功时回 201 Created（2026-11-28 在同组织的 dsh-compaction-policy-engine 上实测：
-          # {"created":…,"token":…}），不是 200。此前只认 200，成功也会被判成失败。
+          # 端点成功时回 201 Created（2026-11-28 实测：{"created":…,"token":…}），
+          # 不是 200。此前只认 200，把成功判成失败，发布和 Release 一直被跳过。
           if [ "${STATUS}" != "200" ] && [ "${STATUS}" != "201" ]; then
             # 说清 404 的两种可能，别让人去重配一个本来就对的设置：
-            # 本仓库建于 2026-11-15，GitHub 对新仓库强制 immutable subject claim，
-            # sub = repo:T-splines@95456842/dsh-llm-resilience@1459101202:ref:...
+            # 本组织这三个仓库建于 2026-11-15 之后，GitHub 强制 immutable subject claim，
             # registry 侧匹配不上时统一回 "package not found"（2026-11-28 已验证 immutable sub 本身可以匹配）。
             # 消息里不能再出现内层双引号：原写法 `看上面 "sub claim => " 那行` 把字符串截断，
             # `=>` 被 bash 当成重定向——错误路径一执行就生成一个以那句话命名的垃圾文件，注解也被截断。
-            MSG="OIDC token exchange failed (HTTP ${STATUS}). npm says: $(head -c 300 "${BODY_FILE}") — 两种可能：① npm 侧没有（或已过期的）trusted publisher 记录；② 有记录但 Workflow filename / Environment 与 npm 侧不一致。同组织的 dsh-compaction-policy-engine 于 2026-11-28 已验证 immutable sub 可以匹配，不必再怀疑 npm/cli#9969。看上面 'sub claim =>' 那行核对。"
+            MSG="OIDC token exchange failed (HTTP ${STATUS}). npm says: $(head -c 300 "${BODY_FILE}") — 两种可能：① npm 侧没有（或已过期的）trusted publisher 记录，或记录是 2026-11 之前建的、没存仓库数字 ID（删掉重新添加）；② 有记录但 Workflow filename / Environment 与 npm 侧不一致。同组织的 dsh-compaction-policy-engine 于 2026-11-28 已验证 immutable sub 可以匹配，不必再怀疑 npm/cli#9969。看上面 'sub claim =>' 那行核对。"
             echo "::error::${MSG}"
             exit 1
           fi
           node -e 'const b=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log("exchange ok, token fields:", Object.keys(b).join(","))' "${BODY_FILE}"
 
       - name: Publish to npmjs (OIDC trusted publishing)
+        id: publish
         if: steps.exists.outputs.already != 'true'
         shell: bash
         env:
@@ -264,3 +292,72 @@ jobs:
           fi
 
           echo "### ✅ Published ${PKG}@${VERSION} to npmjs (OIDC, no token)" >> "${GITHUB_STEP_SUMMARY}"
+
+      # ── GitHub Release ────────────────────────────────────────────────────
+      #
+      # 发完 npm 必须再发一个 Release，否则 dshmarket 永远看不到新版本。
+      # market 的索引（awesome-dsh-plugin.com/updates.json）优先读 Release tag，
+      # 没有 Release 时退化到从 commits 猜一个版本号 —— 结果是页面停在旧版，
+      # 而 npm 上其实已经发了好几版。2026-11-26 排查时，页面显示 0.5.8
+      # （从 commits 猜的），实际 npm 上已经是 0.5.14。
+      #
+      # 门控（见文首三条路径）：测试与版本门都过了，并且 npm 上这一版**确实存在**
+      # —— 要么刚由本工作流发布成功，要么来之前就已经在。发布失败时绝不建 Release。
+      # 只在 tag 上建：workflow_dispatch 跑在分支上时什么都不建。
+      - name: Decide whether a Release may be created
+        id: release_gate
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          ok=false
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] \
+            && [ "${{ steps.test.outcome }}" = "success" ] \
+            && [ "${{ steps.version.outcome }}" = "success" ] \
+            && [ "${{ steps.exists.outcome }}" = "success" ] \
+            && { [ "${{ steps.exists.outputs.already }}" = "true" ] || [ "${{ steps.publish.outcome }}" = "success" ]; }; then
+            ok=true
+          fi
+          echo "release=${ok}" >> "${GITHUB_OUTPUT}"
+          echo "ref=${GITHUB_REF_TYPE} test=${{ steps.test.outcome }} version=${{ steps.version.outcome }} already=${{ steps.exists.outputs.already }} publish=${{ steps.publish.outcome }} => release=${ok}"
+
+      # 用 `gh release create` 而不是 REST 调用：它自带重试，且已经预装在
+      # ubuntu-latest 上，不需要额外 token 之外的凭据。
+      - name: Publish GitHub Release
+        if: steps.release_gate.outputs.release == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 幂等：手动补发过 Release 时不要失败。
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists; skipping."
+            echo "### GitHub Release: already exists" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          # 正文取 CHANGELOG 里这一版的小节；取不到就用最小可读信息，
+          # 绝不让「没有 changelog」阻塞发版。
+          VERSION_NO_V="${GITHUB_REF_NAME#v}"
+          NOTES=/tmp/release-notes.md
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="${VERSION_NO_V}" '
+              $0 ~ "^## \\[?v?" ver "\\]?([[:space:]]|$)" { hit=1; next }
+              hit && /^## / { exit }
+              hit { print }
+            ' CHANGELOG.md > "${NOTES}"
+          fi
+          if [ ! -s "${NOTES}" ]; then
+            {
+              echo "npm: \`$(node -p "require('./package.json').name")@${VERSION_NO_V}\`"
+              echo
+              echo "> ⚠️ 升级后必须重启 DSH。热加载只覆盖配置，不覆盖代码 ——"
+              echo "> 不重启时设置页显示新版本，跑的仍是旧代码。"
+            } > "${NOTES}"
+          fi
+
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file "${NOTES}"
+          echo "### ✅ GitHub Release ${GITHUB_REF_NAME} created" >> "${GITHUB_STEP_SUMMARY}"
