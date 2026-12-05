@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### 文档
+
+- `package.json` 的 `description` 改为**中文优先**（`中文主句。English sentence.` 这种写法）。
+  这一行是 npm 列表页和插件市场卡片上显示的内容，也是用户点进 README **之前**看到的唯一
+  一句话——此前它是纯英文，而 README 早已是中文优先，于是中文用户第一眼看到的是英文。
+  DSH 插件的主要用户是中文用户，中文是主体，英文只能作为附加。
+
 ### Changed
 
 - `publish.yml` is now the shared release workflow, byte-identical across the three
