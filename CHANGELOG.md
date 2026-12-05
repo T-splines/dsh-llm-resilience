@@ -6,15 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### 文档
+## [0.6.3] - 2026-12-05
 
-- `package.json` 的 `description` 改为**中文优先**（`中文主句。English sentence.` 这种写法）。
-  这一行是 npm 列表页和插件市场卡片上显示的内容，也是用户点进 README **之前**看到的唯一
-  一句话——此前它是纯英文，而 README 早已是中文优先，于是中文用户第一眼看到的是英文。
-  DSH 插件的主要用户是中文用户，中文是主体，英文只能作为附加。
+### 新增
+- **重试过程在聊天流里可见。** 此前重试完全静默：用户只看到卡顿，不知道正在重试、
+  第几轮、还要等多久。现在向会话日志追加宿主的一等事件 `llm/retry` /
+  `llm/retry-started`，宿主 `dsh-client-ui-chat` 的 `model-retry` 节点自动渲染出
+  「正在重试模型请求（N/M）· Xs」，带实时倒计时（4s→1s 逐秒递减）与可展开详情。
+  **零前端代码**：复用官方组件，样式与原生重试完全一致并随宿主升级。
+  拿不到会话、推算不出 turn/step、append 抛错时一律静默退化为原有 `plugin:` 记录，
+  绝不影响正在进行的请求；旧记录继续写，向后兼容。
 
-### Changed
+### 修复
+- **并发请求的重试链会串。** 标题请求与主请求共用同一个 sessionId，而链计数器原先是
+  方法内局部变量，两者都从 `chain-1` 开始 → retryId 撞车、事件互相覆盖。改为实例级
+  计数器，并按 `sessionId|chainId` 分别记忆 retryId，两条链各自独立（`llm-resilience:1`
+  / `:2`）。
 
+### 变更
 - `publish.yml` is now the shared release workflow, byte-identical across the three
   `@magic6/dsh-*` repositories (`contents: write`, a Release step, and a gate that creates
   the GitHub Release whenever the tests and the version gate passed and the version is on
@@ -28,6 +37,13 @@ All notable changes to this project are documented here. The format follows
   what ends up in that shadow varies by platform: stable on macOS (8/8), fails on the ubuntu CI
   runner (the 0.6.2 CI run was 13/14 for exactly this reason). `context-overflow`, the scenario
   that pins the plugin's own contract, stays in the default suite.
+
+### 文档
+- `package.json` 的 `description` 改为**中文优先**（`中文主句。English sentence.` 这种写法）。
+  这一行是 npm 列表页和插件市场卡片上显示的内容，也是用户点进 README **之前**看到的唯一
+  一句话——此前它是纯英文，而 README 早已是中文优先，于是中文用户第一眼看到的是英文。
+  DSH 插件的主要用户是中文用户，中文是主体，英文只能作为附加。
+
 
 ## [0.6.2] - 2026-12-02
 
