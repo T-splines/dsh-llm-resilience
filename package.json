@@ -1,7 +1,7 @@
 {
   "name": "@magic6/dsh-llm-resilience",
   "version": "0.6.2",
-  "description": "Provider-level retry, fallback chains and persistent circuit breaking for DeepSeek Harness LLM routes — built for gateways that intermittently break tool-call streams or connections.",
+  "description": "为 DeepSeek Harness 的 LLM 路由提供按 target 的重试、回退链与持久化熔断——专治时好时坏的网关。Provider-level retry, fallback chains and persistent circuit breaking for DSH LLM routes.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
