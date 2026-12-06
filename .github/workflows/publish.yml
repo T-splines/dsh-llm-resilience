@@ -166,11 +166,8 @@ jobs:
           # 比反复猜「ENEEDAUTH 是 id-token 权限还是 trusted publisher 没配」快得多：
           # 这个端点 404/401 => 包里没有匹配的 trusted publisher；2xx + token（实测 201）=> 配置是对的。
           PKG="$(node -p "require('./package.json').name")"
-          # 用 npm 自己的转义规则（npa.escapedName），不要手搓 encodeURIComponent：
-          # npa 产出小写 %2f，手搓是大写 %2F。路由大小写敏感时这个差别会伪装成
-          # 「package not found」，把人骗去重配 trusted publisher。
-          ESCAPED="$(npm exec --yes --silent --package=npm-package-arg -- node -e 'import("npm-package-arg").then(({default:npa})=>console.log(npa(process.argv[1]).escapedName))' "${PKG}" 2>/dev/null \
-            || node -e 'console.log(process.argv[1].replace("/","%2f"))' "${PKG}")"
+          # 路由大小写敏感：scoped 包的 / 必须转成小写 %2f（与 npm-package-arg 一致）。
+          ESCAPED="$(node -e 'console.log(process.argv[1].replace("@","%40").replace("/","%2f"))' "${PKG}")"
           echo "package=${PKG} escaped=${ESCAPED}"
 
           ID_TOKEN=$(curl -sS --fail "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" \
@@ -187,9 +184,6 @@ jobs:
           echo "::warning::npm 侧必须与此一致：Organization or user=${GITHUB_REPOSITORY_OWNER}, Repository=${GITHUB_REPOSITORY#*/}, Workflow filename=publish.yml, Environment=（留空）"
 
           # sub 是 npm 匹配 trusted publisher 时真正比对的 claim。
-          # GitHub 自 2026-07-15 起对新仓库启用 immutable subject claim，
-          # 形状从 repo:OWNER/REPO:... 变成 repo:OWNER@ID/REPO@ID:...。
-          # npm registry 侧匹配不上就统一回 "package not found"（npm/cli#9969）。
           SUB_CHECK="$(node -e '
             const p = JSON.parse(Buffer.from(process.argv[1].split(".")[1],"base64url").toString());
             const m = /^repo:([^/]+)\//.exec(p.sub || "");
@@ -199,41 +193,22 @@ jobs:
           echo "sub claim: ${SUB_CHECK}"
           echo "::warning::sub claim => ${SUB_CHECK}"
 
-          # 同时探同组织另外两个包（三个仓库共用这份文件，列表就是这三个）：
-          # 如果它们 200 而本包 404，说明 trusted publisher 配到了别的包上
-          # （或本包的 workflow 文件名/环境对不上），一眼就能区分。
-          # 含一个**确定没配** trusted publisher 的基线包（left-pad）：
-          #   基线也是 404 => 「package not found」就是「没配置」的标准文案，本包确实没配上
-          #   基线不是 404 => 我们的 404 另有含义，别急着让人重配
-          for OTHER in "@magic6/dsh-llm-resilience" "@magic6/dsh-web-fallback-chain" "@magic6/dsh-compaction-policy-engine" "left-pad"; do
-            ESC="${OTHER/@/%40}"
-            ESC="${ESC/\//%2f}"
-            CODE="$(curl -sS -o /tmp/x.json -w '%{http_code}' -X POST \
-              "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${ESC}" \
-              -H "Authorization: Bearer ${ID_TOKEN}" || true)"
-            echo "exchange probe ${OTHER} -> HTTP ${CODE} $(head -c 160 /tmp/x.json 2>/dev/null)"
-            echo "::warning::OIDC exchange ${OTHER} -> HTTP ${CODE} $(head -c 160 /tmp/x.json 2>/dev/null)"
-          done
-
           BODY_FILE="$(mktemp)"
+          trap 'rm -f "${BODY_FILE}"' EXIT
           STATUS="$(curl -sS -o "${BODY_FILE}" -w '%{http_code}' -X POST \
             "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${ESCAPED}" \
             -H "Authorization: Bearer ${ID_TOKEN}" || true)"
           echo "exchange HTTP ${STATUS}"
-          echo "exchange body: $(head -c 400 "${BODY_FILE}")"
-          # 端点成功时回 201 Created（2026-11-28 实测：{"created":…,"token":…}），
-          # 不是 200。此前只认 200，把成功判成失败，发布和 Release 一直被跳过。
+          # 端点成功时回 200/201，响应体包含短期 npm publishing token，严禁打印正文！
+          # 仅在非 2xx 错误分支输出错误摘要，成功分支只输出脱敏后的字段名。
           if [ "${STATUS}" != "200" ] && [ "${STATUS}" != "201" ]; then
-            # 说清 404 的两种可能，别让人去重配一个本来就对的设置：
-            # 本组织这三个仓库建于 2026-11-15 之后，GitHub 强制 immutable subject claim，
-            # registry 侧匹配不上时统一回 "package not found"（2026-11-28 已验证 immutable sub 本身可以匹配）。
-            # 消息里不能再出现内层双引号：原写法 `看上面 "sub claim => " 那行` 把字符串截断，
-            # `=>` 被 bash 当成重定向——错误路径一执行就生成一个以那句话命名的垃圾文件，注解也被截断。
-            MSG="OIDC token exchange failed (HTTP ${STATUS}). npm says: $(head -c 300 "${BODY_FILE}") — 两种可能：① npm 侧没有（或已过期的）trusted publisher 记录，或记录是 2026-11 之前建的、没存仓库数字 ID（删掉重新添加）；② 有记录但 Workflow filename / Environment 与 npm 侧不一致。同组织的 dsh-compaction-policy-engine 于 2026-11-28 已验证 immutable sub 可以匹配，不必再怀疑 npm/cli#9969。看上面 'sub claim =>' 那行核对。"
+            ERR_BODY="$(head -c 300 "${BODY_FILE}" | tr '\n' ' ')"
+            MSG="OIDC token exchange failed (HTTP ${STATUS}). npm says: ${ERR_BODY} — 两种可能：① npm 侧没有（或已过期的）trusted publisher 记录，或记录是 2026-11 之前建的、没存仓库数字 ID（删掉重新添加）；② 有记录但 Workflow filename / Environment 与 npm 侧不一致。同组织的 dsh-compaction-policy-engine 于 2026-11-28 已验证 immutable sub 可以匹配，不必再怀疑 npm/cli#9969。看上面 'sub claim =>' 那行核对。"
             echo "::error::${MSG}"
             exit 1
           fi
           node -e 'const b=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log("exchange ok, token fields:", Object.keys(b).join(","))' "${BODY_FILE}"
+          rm -f "${BODY_FILE}"
 
       - name: Publish to npmjs (OIDC trusted publishing)
         id: publish
