@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.6.4] - 2026-12-06
 
+### Added
+
+- **Quick-access configuration entries in Settings → Models and the chat model selector.**
+  Added a lightweight status card at the bottom of `Settings → Models` (`settings.models.footer`)
+  and a compact menu row at the bottom of the composer model picker (`conversation.input.model.options`).
+  Both show live chain status and jump directly to the plugin configuration page via
+  `pluginNavigation.openBundle('@magic6/dsh-llm-resilience')` (optionally injected so minimal
+  profiles without plugin-manager stay unaffected), while keeping `plugins.bundle.config` as the
+  single source of truth for the full form.
+
 ### Fixed
 
 - **Foreground probe no longer leaks `probing` lock when the global deadline expires.**
@@ -32,6 +42,13 @@ All notable changes to this project are documented here. The format follows
   section-level hints from `ccSubHint` (44px switch indent) to flush-left `ccHint`;
   unified `limits`, `breaker`, and `toolCalls` headers under `.lfSectionHead`; and added
   an in-flight `saving` guard to the Save button.
+
+### 新增（中文）
+- **在「设置 → 模型」底部与聊天「模型选择器」下拉菜单新增配置直达入口**：保留插件详情页
+  （`plugins.bundle.config`）作为唯一完整表单，同时在「设置 → 模型」底部提供轻量状态摘要卡
+  与「配置回退链」按钮（点击自动关闭设置弹窗并直达插件配置页），在输入框模型选择器底部提供
+  与原生样式一致的「模型回退链」快捷行（显示当前启用目标数，点击直达配置页）；通过可选注入
+  `pluginNavigation` 挂载，不影响不含插件管理器的精简 profile。
 
 ### 修复（中文）
 - **修复前台探活在全局超时边界下永久卡死 `probing` 状态**：`beginProbe()` 抢占探活资格后若

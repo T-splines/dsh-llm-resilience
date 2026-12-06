@@ -52,8 +52,56 @@ test('package manifest 声明 web client 与 entry id', () => {
 	const source = readFileSync(join(root, 'lib/client.js'), 'utf8');
 	assert.match(source, /plugins\.bundle\.config/);
 	assert.match(source, /key: PACKAGE_NAME/);
-	assert.doesNotMatch(source, /settings\.models\.footer/);
+	assert.match(source, /settings\.models\.footer/);
+	assert.match(source, /conversation\.input\.model\.options/);
+	assert.match(source, /ctx\.inject\(\['pluginNavigation'\]/);
 	assert.match(source, /configForms\.get\('llm-fallback'\)/);
+});
+
+test('轻量导流入口状态摘要覆盖各表单状态', () => {
+	assert.deepEqual(helpers.entrySummary(undefined), {
+		status: 'loading',
+		route: 'fallback',
+		total: 0,
+		enabled: 0,
+	});
+	assert.deepEqual(helpers.entrySummary({ status: 'unavailable' }), {
+		status: 'unavailable',
+		route: 'fallback',
+		total: 0,
+		enabled: 0,
+	});
+	assert.deepEqual(helpers.entrySummary({ status: 'ready', mode: 'memory', value: {} }), {
+		status: 'unavailable',
+		route: 'fallback',
+		total: 0,
+		enabled: 0,
+	});
+	assert.deepEqual(
+		helpers.entrySummary({
+			status: 'ready',
+			value: { enabled: false, route: 'resilient', targets: [{ enabled: true }] },
+		}),
+		{ status: 'disabled', route: 'resilient', total: 1, enabled: 1 },
+	);
+	assert.deepEqual(
+		helpers.entrySummary({
+			status: 'ready',
+			value: { enabled: true, targets: [{ enabled: false }] },
+		}),
+		{ status: 'empty', route: 'fallback', total: 1, enabled: 0 },
+	);
+	assert.deepEqual(
+		helpers.entrySummary({
+			status: 'ready',
+			value: {
+				enabled: true,
+				route: 'my-chain',
+				targets: [{ enabled: true }, { enabled: false }, { enabled: true }],
+			},
+		}),
+		{ status: 'active', route: 'my-chain', total: 3, enabled: 2 },
+	);
 });
 
 test('重试计划与 host 的 nominalSchedule 完全一致（2 倍与 1.5 倍）', () => {

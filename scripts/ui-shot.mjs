@@ -104,8 +104,8 @@ const problems = [];
 const report = { url, width, cells: [], problems };
 
 const t = {
-	'zh-CN': { plugins: /^插件$/, settings: /^设置/, account: /账号菜单/, light: /^浅色$/, dark: /^深色$/, add: /添加目标/, save: /^保存$/, discard: /放弃改动/, saved: /已保存/, close: /^关闭$/ },
-	'en-US': { plugins: /^Plugins$/, settings: /^Settings/, account: /account/i, light: /^Light$/, dark: /^Dark$/, add: /Add target/, save: /^Save$/, discard: /^Discard/, saved: /^Saved$/, close: /^Close$/ },
+	'zh-CN': { plugins: /^插件$/, settings: /^设置/, models: /^模型$/, newSession: /新会话|新建对话|新对话/, account: /账号菜单/, light: /^浅色$/, dark: /^深色$/, add: /添加目标/, save: /^保存$/, discard: /放弃改动/, saved: /已保存/, close: /^关闭$/, entryBtn: /配置回退链/ },
+	'en-US': { plugins: /^Plugins$/, settings: /^Settings/, models: /^Models$/, newSession: /New Session|New chat/i, account: /account/i, light: /^Light$/, dark: /^Dark$/, add: /Add target/, save: /^Save$/, discard: /^Discard/, saved: /^Saved$/, close: /^Close$/, entryBtn: /Configure chain/ },
 };
 
 async function dismissNotice(page) {
@@ -128,6 +128,47 @@ async function setThemeViaGui(page, theme, strings) {
 	if (source !== theme) throw new Error(`外观切到 ${theme} 后 data-ds-theme-source=${source}`);
 	await page.getByRole('button', { name: strings.close }).first().click();
 	await page.waitForTimeout(300);
+}
+
+/** 验证「设置 → 模型」底部导流卡片与一键跳转。 */
+async function verifyModelsEntry(page, strings, tag) {
+	await page.getByRole('button', { name: strings.account }).first().click();
+	await page.waitForTimeout(300);
+	await page.locator('[role="menu"]').getByText(strings.settings).first().click();
+	await page.waitForTimeout(600);
+	await page.getByRole('button', { name: strings.models }).first().click();
+	await page.waitForTimeout(600);
+	const entry = page.locator('.lfEntryCard').first();
+	await entry.waitFor({ timeout: 10000 });
+	await entry.scrollIntoViewIfNeeded();
+	await page.waitForTimeout(200);
+	await entry.screenshot({ path: join(outDir, `${tag}-models-entry.png`) });
+	const overflow = await entry.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+	if (overflow) throw new Error('模型设置页导流卡片横向溢出');
+	await entry.getByRole('button', { name: strings.entryBtn }).click();
+	await page.waitForTimeout(600);
+	const card = page.locator('.ccWrap').first();
+	await card.locator('.lfTarget').first().waitFor({ timeout: 15000 });
+	if (await page.locator('.lfEntryCard').isVisible()) throw new Error('点击模型设置页导流按钮后设置弹窗未关闭');
+	return card;
+}
+
+/** 验证聊天输入框「模型选择器」下拉菜单底部导流入口与一键跳转。 */
+async function verifyModelMenuEntry(page, strings, tag) {
+	const trigger = page.locator('button[aria-haspopup="menu"][style*="--dsh-model-anchor"]').first();
+	await trigger.waitFor({ timeout: 10000 });
+	await trigger.click();
+	await page.waitForTimeout(400);
+	const row = page.locator('.lfMenuRow').first();
+	await row.waitFor({ timeout: 10000 });
+	await page.waitForTimeout(200);
+	const menuBox = page.locator('[role="menu"]').first();
+	await menuBox.screenshot({ path: join(outDir, `${tag}-model-menu.png`) });
+	await row.click();
+	await page.waitForTimeout(600);
+	const card = page.locator('.ccWrap').first();
+	await card.locator('.lfTarget').first().waitFor({ timeout: 15000 });
+	return card;
 }
 
 async function openPluginPage(page, strings) {
@@ -235,7 +276,11 @@ for (const cell of cells) {
 	await page.goto(url, { waitUntil: 'networkidle' });
 	await dismissNotice(page);
 	await setThemeViaGui(page, theme, strings);
-	const card = await openPluginPage(page, strings);
+	await verifyModelMenuEntry(page, strings, tag);
+	const card = await verifyModelsEntry(page, strings, tag);
+	await page.waitForTimeout(2000);
+	await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+	await page.waitForTimeout(300);
 	const metrics = await measure(card);
 	const missing = await card.evaluate(
 		(el, tokens) => {
