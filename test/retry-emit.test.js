@@ -213,3 +213,28 @@ test('createRetryEmitter: append 抛错只告警一次', () => {
 	emit('s1', { kind: 'retry', attempt: 2, delayMs: 1, code: 'X' });
 	assert.equal(warnings.length, 1, '只告警一次');
 });
+
+test('createRetryEmitter: session.log 缩短或重建时从头重扫，不卡在旧坐标', () => {
+	const session = fakeSession([
+		{ type: 'turn/start', data: { turn: 1 } },
+		{ type: 'step/start', data: { turn: 1, step: 1 } },
+		{ type: 'user/message', data: {} },
+		{ type: 'user/message', data: {} },
+	]);
+	const emit = createRetryEmitter({ get: () => session });
+	const first = emit('s1', { kind: 'retry', chainId: 'c1', attempt: 1, delayMs: 100, code: 'TIMEOUT' });
+	assert.equal(first.emitted, true);
+
+	// 模拟日志重建/截断（新长度小于之前 scanned=5），进入 turn 2 / step 1。
+	session.log.length = 0;
+	session.log.push(
+		{ type: 'turn/start', data: { turn: 2 } },
+		{ type: 'step/start', data: { turn: 2, step: 1 } },
+	);
+	const second = emit('s1', { kind: 'retry', chainId: 'c2', attempt: 1, delayMs: 100, code: 'TIMEOUT' });
+	assert.equal(second.emitted, true);
+	const latest = session.log.at(-1);
+	assert.equal(latest.type, 'llm/retry');
+	assert.equal(latest.data.turn, 2);
+	assert.equal(latest.data.step, 1);
+});

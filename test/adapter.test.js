@@ -104,7 +104,14 @@ function okAttempt(value = 'ok', replayState) {
 function makeAdapter(
 	config,
 	llm,
-	{ now = () => 1000, random = () => 0.5, onSleep, runtimeRef, recordSession = () => {} } = {},
+	{
+		now = () => 1000,
+		random = () => 0.5,
+		onSleep,
+		runtimeRef,
+		recordSession = () => {},
+		emitRetry = () => ({ emitted: false }),
+	} = {},
 ) {
 	const sleeps = [];
 	const warnings = [];
@@ -117,6 +124,7 @@ function makeAdapter(
 		random,
 		runtimeRef,
 		recordSession,
+		emitRetry,
 		sleep: async (ms, signal) => {
 			sleeps.push(ms);
 			if (onSleep) return onSleep(ms, signal);
@@ -1424,4 +1432,109 @@ test('探活遇到「探针自身局限」的错误时不把健康 provider 永�
 			`${code}: the real request must reach p1 again after an inconclusive probe`,
 		);
 	}
+});
+
+test('全局 deadline 在前台探活前到期：释放 probing 资格，不会把 target 永久卡死在 probing', async () => {
+	let clock = 1000;
+	const llm = createLlm({
+		'p1/m1': [[errorChunk('SERVER', 'down')]],
+		'p2/m2': [okAttempt('b1')],
+	});
+	const config = makeConfig([target('p1', 'm1'), target('p2', 'm2')], {
+		breaker: {
+			failureThreshold: 1,
+			lockMs: 1000,
+			probe: { enabled: true, background: false, timeoutMs: 1000, maxTokens: 1, prompt: 'ping' },
+		},
+		limits: { maxTotalMs: 50 },
+	});
+	// 第一次请求先锁住 p1。
+	const { adapter } = makeAdapter(config, llm, { now: () => clock });
+	await collect(adapter.stream(streamOptions));
+	assert.equal(adapter.breaker.state('p1\u0000m1', clock), BREAKER_STATES.OPEN);
+
+	// 锁到期后，在 beginProbe 抢占成功的一瞬间让时钟越过 deadline（remainingMs() <= 0）。
+	clock = 2500;
+	const origBeginProbe = adapter.breaker.beginProbe.bind(adapter.breaker);
+	adapter.breaker.beginProbe = (...args) => {
+		const ok = origBeginProbe(...args);
+		if (ok) clock = 2600;
+		return ok;
+	};
+
+	const { error } = await collectSettled(adapter.stream(streamOptions));
+	assert.equal(error?.code, 'DEADLINE_EXCEEDED');
+	assert.equal(
+		adapter.breaker.state('p1\u0000m1', 2600),
+		BREAKER_STATES.HALF_OPEN,
+		'probing 必须被释放回 half-open，不能永久卡死',
+	);
+});
+
+test('全局预算耗尽时不发射幽灵重试事件，且 maxRetries 等于实际重试次数', async () => {
+	const emitted = [];
+	const llm = createLlm({
+		'p1/m1': [[errorChunk('SERVER', 'down')], [errorChunk('SERVER', 'down')]],
+	});
+	const config = makeConfig(
+		[target('p1', 'm1', { maxRetries: 5, initialDelayMs: 10, maxDelayMs: 10, jitterRatio: 0 })],
+		{ limits: { maxAttempts: 2 } },
+	);
+	const { adapter } = makeAdapter(config, llm, {
+		emitRetry: (_sessionId, event) => {
+			emitted.push(event);
+			return { emitted: true };
+		},
+	});
+
+	const { error } = await collectSettled(adapter.stream({ ...streamOptions, sessionId: 's1' }));
+	assert.equal(error?.code, 'ATTEMPT_LIMIT');
+	const scheduled = emitted.filter((e) => e.kind === 'retry');
+	// 第 1 次失败后允许第 1 轮重试（maxRetries 应为 5 而非 6）；第 2 次失败后已达 maxAttempts=2，不得再发第 2 条幽灵重试。
+	assert.equal(scheduled.length, 1);
+	assert.equal(scheduled[0].attempt, 1);
+	assert.equal(scheduled[0].maxRetries, 5);
+});
+
+test('探活超时按 TIMEOUT 归因并重新加锁，而不是误记成 ABORTED', async () => {
+	let clock = 1000;
+	const llm = {
+		calls: [],
+		async resolveModelInfo(provider, model) {
+			return { provider, id: model, name: model };
+		},
+		stream(options) {
+			this.calls.push(options);
+			if (options.provider === 'p2') {
+				return (async function* () {
+					yield* okAttempt('backup');
+				})();
+			}
+			// p1 第 1 次直接 500 触发开锁；第 2 次是探活，挂起直到 probe timeout 触发 abort。
+			if (options.maxTokens === 1) {
+				return (async function* () {
+					await new Promise((resolve) => options.signal.addEventListener('abort', resolve, { once: true }));
+					yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'aborted' } } };
+				})();
+			}
+			return (async function* () {
+				yield errorChunk('SERVER', 'down');
+			})();
+		},
+	};
+	const config = makeConfig([target('p1', 'm1'), target('p2', 'm2')], {
+		breaker: {
+			failureThreshold: 1,
+			lockMs: 1000,
+			probe: { enabled: true, background: false, timeoutMs: 25, maxTokens: 1, prompt: 'ping' },
+		},
+	});
+	const { adapter, warnings } = makeAdapter(config, llm, { now: () => clock });
+
+	await collect(adapter.stream(streamOptions));
+	clock = 2500;
+	await collect(adapter.stream(streamOptions));
+
+	assert.equal(adapter.breaker.state('p1\u0000m1', clock), BREAKER_STATES.OPEN);
+	assert.ok(warnings.some((line) => line.includes('probe failed for p1/m1 (TIMEOUT)')));
 });

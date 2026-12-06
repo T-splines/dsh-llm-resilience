@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.4] - 2026-12-06
+
+### Fixed
+
+- **Foreground probe no longer leaks `probing` lock when the global deadline expires.**
+  If `budget.remainingMs() <= 0` hit right after `breaker.beginProbe()` claimed a
+  `half-open` target (or if `#runProbe()` threw unexpectedly), `failBudget()` threw
+  before the `try/finally` block, leaving the target permanently stuck in `probing`
+  for the rest of the process lifetime. The probe claim is now released on every exit
+  path.
+- **No ghost `llm/retry` UI card when the global budget is exhausted, and `maxRetries`
+  matches the actual retry count.** `attemptTarget()` now checks `budget.stopReason()`
+  before emitting `llm/retry` or logging a retry wait (preventing a stuck retry indicator
+  when `maxAttempts` or `maxTotalMs` has already been reached), and passes
+  `maxRetries: schedule.length` instead of `schedule.length + 1` so the chat indicator
+  counts `1/5…5/5` instead of `1/6…5/6`.
+- **Probe timeouts are classified as `TIMEOUT` rather than `ABORTED`.** When the internal
+  probe timer aborts a hanging probe while the caller's signal is still live, `#runProbe()`
+  now reports `code: 'TIMEOUT'` so logs and session records reflect the real cause.
+- **Retry emitter recovers if `session.log` shrinks or resets.** `createRetryEmitter()`
+  now resets its incremental scan cursor when `session.log.length < state.scanned`
+  instead of staying frozen on stale `turn`/`step` coordinates.
+- **Settings UI dropdown width, section alignment, and double-submit guard.** Removed the
+  inherited `max-width: 240px` cap on `.ccWrap .ccSelect` so provider/model/effort
+  dropdowns fill their full grid columns and align with the right-hand chevron; changed
+  section-level hints from `ccSubHint` (44px switch indent) to flush-left `ccHint`;
+  unified `limits`, `breaker`, and `toolCalls` headers under `.lfSectionHead`; and added
+  an in-flight `saving` guard to the Save button.
+
+### 修复（中文）
+- **修复前台探活在全局超时边界下永久卡死 `probing` 状态**：`beginProbe()` 抢占探活资格后若
+  `remainingMs <= 0` 触发 `DEADLINE_EXCEEDED`（或探活异常抛出），此前未进入 `finally` 释放
+  探活锁，导致目标在进程生命周期内永远不可用；现已在所有退出路径释放探活资格。
+- **修复全局预算耗尽时的幽灵重试提示与 `maxRetries` 计数偏大 1**：发射 `llm/retry` 前先检查
+  全局预算，避免已达 `maxAttempts`/`maxTotalMs` 仍向聊天流塞入不会执行的重试卡片；同时将
+  `maxRetries` 修正为实际重试次数 `schedule.length`（与宿主 `dsh-llm-retry` 口径一致）。
+- **修复探活超时归因**：内部探活定时器触发时显式归类为 `TIMEOUT`，不再混为 `ABORTED`。
+- **修复 `session.log` 缩短/重建时重试事件坐标游标卡死**：检测到日志长度回退时自动从头重扫。
+- **修复设置页下拉框宽度与视觉细节**：解除 `.ccSelect` 继承的 `max-width: 240px` 限制（解决
+  下拉框与右侧箭头脱节问题），修正分区说明误缩进，统一各分区标题分隔线，并为保存按钮补充
+  防双击并发保护。
+
 ## [0.6.3] - 2026-12-05
 
 ### 新增

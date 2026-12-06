@@ -1,6 +1,6 @@
 {
 	"name": "@magic6/dsh-llm-resilience",
-	"version": "0.6.3",
+	"version": "0.6.4",
 	"description": "为 DeepSeek Harness 的 LLM 路由提供按 target 的重试、回退链与持久化熔断——专治时好时坏的网关。Provider-level retry, fallback chains and persistent circuit breaking for DSH LLM routes.",
 	"type": "module",
 	"main": "lib/index.js",

@@ -21,7 +21,8 @@
  * 已装好的那份，不往本机装东西），否则尝试普通 `import('playwright')`（devDependencies）。
  * 浏览器需已安装：`npx playwright install chromium`。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -47,8 +48,14 @@ const width = Number(args.width ?? 1440);
 mkdirSync(outDir, { recursive: true });
 
 async function loadPlaywright() {
-	const override = process.env.PLAYWRIGHT_MODULE;
-	if (override) return import(pathToFileURL(join(resolve(override), 'index.mjs')).href);
+	const candidates = [
+		process.env.PLAYWRIGHT_MODULE,
+		resolve(ROOT, '../dsh-web-ui/node_modules/playwright'),
+	].filter(Boolean);
+	for (const dir of candidates) {
+		const entry = join(resolve(dir), 'index.mjs');
+		if (existsSync(entry)) return import(pathToFileURL(entry).href);
+	}
 	try {
 		return await import('playwright');
 	} catch {
@@ -61,6 +68,22 @@ async function loadPlaywright() {
 	}
 }
 
+function findFallbackChromium() {
+	const cache = join(homedir(), 'Library/Caches/ms-playwright');
+	if (!existsSync(cache)) return undefined;
+	for (const name of readdirSync(cache).sort().reverse()) {
+		if (!name.startsWith('chromium-')) continue;
+		for (const rel of [
+			'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
+			'chrome-mac/Chromium.app/Contents/MacOS/Chromium',
+		]) {
+			const bin = join(cache, name, rel);
+			if (existsSync(bin)) return bin;
+		}
+	}
+	return undefined;
+}
+
 /** 共享 kit 与本面板 CSS 里引用的全部 token；每个都必须能在 .ccWrap 上解析到值。 */
 const usedTokens = [
 	...new Set(
@@ -69,7 +92,14 @@ const usedTokens = [
 ].sort();
 
 const { chromium } = await loadPlaywright();
-const browser = await chromium.launch();
+let browser;
+try {
+	browser = await chromium.launch();
+} catch (err) {
+	const fallback = findFallbackChromium();
+	if (!fallback) throw err;
+	browser = await chromium.launch({ executablePath: fallback });
+}
 const problems = [];
 const report = { url, width, cells: [], problems };
 
