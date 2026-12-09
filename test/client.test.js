@@ -14,7 +14,7 @@ globalThis.window = {
 			loaded = {
 				id,
 				exports: factory((name) => {
-					if (name === 'react') return { useState: () => [undefined, () => {}], useEffect: () => {} };
+					if (name === 'react') return { useState: () => [undefined, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }) };
 					if (name === 'react/jsx-runtime') {
 						return { jsx: () => null, jsxs: () => null, Fragment: 'Fragment' };
 					}
@@ -51,6 +51,8 @@ test('package manifest 声明 web client 与 entry id', () => {
 
 	const source = readFileSync(join(root, 'lib/client.js'), 'utf8');
 	assert.match(source, /plugins\.bundle\.config/);
+	assert.match(source, /plugins\.detail\.actions/);
+	assert.match(source, /settings\.section/);
 	assert.match(source, /key: PACKAGE_NAME/);
 	assert.match(source, /settings\.models\.footer/);
 	assert.match(source, /conversation\.input\.model\.options/);
@@ -378,4 +380,15 @@ test('目标顺序编辑只移动一格', () => {
 		helpers.moveIn(targets, 1, 1).map((target) => target.provider),
 		['p1', 'p3', 'p2'],
 	);
+});
+
+test('锁到期恢复方式三态映射与草稿往返一致', () => {
+	assert.equal(helpers.probeModeOf({ probeEnabled: true, probeBackground: false }), 'sync');
+	assert.equal(helpers.probeModeOf({ probeEnabled: true, probeBackground: true }), 'background');
+	assert.equal(helpers.probeModeOf({ probeEnabled: false, probeBackground: false }), 'none');
+	assert.equal(helpers.probeModeOf({ probeEnabled: false, probeBackground: true }), 'none');
+
+	assert.deepEqual(helpers.applyProbeMode('sync'), { probeEnabled: true, probeBackground: false });
+	assert.deepEqual(helpers.applyProbeMode('background'), { probeEnabled: true, probeBackground: true });
+	assert.deepEqual(helpers.applyProbeMode('none'), { probeEnabled: false, probeBackground: false });
 });

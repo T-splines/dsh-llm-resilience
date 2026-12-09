@@ -130,7 +130,7 @@ async function setThemeViaGui(page, theme, strings) {
 	await page.waitForTimeout(300);
 }
 
-/** 验证「设置 → 模型」底部导流卡片与一键跳转。 */
+/** 验证「设置 → 模型」底部导流卡片与一键切换到设置页签。 */
 async function verifyModelsEntry(page, strings, tag) {
 	await page.getByRole('button', { name: strings.account }).first().click();
 	await page.waitForTimeout(300);
@@ -147,9 +147,19 @@ async function verifyModelsEntry(page, strings, tag) {
 	if (overflow) throw new Error('模型设置页导流卡片横向溢出');
 	await entry.getByRole('button', { name: strings.entryBtn }).click();
 	await page.waitForTimeout(600);
+	const settingsCard = page.locator('[data-shortcut-modal="settings"] .ccWrap').first();
+	await settingsCard.locator('.lfTarget').first().waitFor({ timeout: 15000 });
+	if (await page.locator('.lfEntryCard').isVisible()) throw new Error('点击模型设置页导流按钮后未切换到回退链页签');
+	await page.waitForTimeout(600);
+	const modal = page.locator('[data-shortcut-modal="settings"]').first();
+	await modal.screenshot({ path: join(outDir, `${tag}-settings-tab.png`) });
+	const settingsOverflow = await settingsCard.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
+	if (settingsOverflow) throw new Error('设置页签内回退链卡片横向溢出');
+	// 关闭设置弹窗，回到后面的插件详情页继续量卡片与完整交互
+	await page.getByRole('button', { name: strings.close }).first().click();
+	await page.waitForTimeout(400);
 	const card = page.locator('.ccWrap').first();
 	await card.locator('.lfTarget').first().waitFor({ timeout: 15000 });
-	if (await page.locator('.lfEntryCard').isVisible()) throw new Error('点击模型设置页导流按钮后设置弹窗未关闭');
 	return card;
 }
 

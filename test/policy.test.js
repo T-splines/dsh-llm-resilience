@@ -542,3 +542,56 @@ test('probeInconclusive 和探活成功同路径：解锁并写 tombstone，旧�
 	const merged = mergeBreakerSnapshots(staleLock, breaker.snapshot());
 	assert.equal(merged.entries[key], undefined, 'the tombstone wins over a stale lock');
 });
+
+test('手动解锁：unlock / unlockAll 清空锁并写 tombstone，压制磁盘旧锁', () => {
+	let clock = 10_000;
+	const breaker = new CircuitBreaker({ failureThreshold: 1, lockMs: 60_000, now: () => clock });
+	breaker.recordFailure('a');
+	breaker.recordFailure('b');
+	assert.equal(breaker.state('a'), BREAKER_STATES.OPEN);
+	assert.equal(breaker.state('b'), BREAKER_STATES.OPEN);
+
+	clock = 12_000;
+	assert.equal(breaker.unlock('a'), true);
+	assert.equal(breaker.unlock('a'), false);
+	assert.equal(breaker.state('a'), BREAKER_STATES.CLOSED);
+	assert.equal(breaker.state('b'), BREAKER_STATES.OPEN);
+
+	// 磁盘上的旧锁不能把已手动解锁的 a 顶回来。
+	const staleDisk = {
+		version: 1,
+		entries: { a: { failures: 1, openedAt: 10_000, lockedUntil: 70_000, locks: 1, updatedAt: 10_000 } },
+		cleared: {},
+	};
+	const mergedA = mergeBreakerSnapshots(staleDisk, breaker.snapshot());
+	assert.equal(mergedA.entries.a, undefined);
+
+	clock = 15_000;
+	assert.equal(breaker.unlockAll(['a', 'b', 'c']), 1);
+	assert.equal(breaker.state('b'), BREAKER_STATES.CLOSED);
+	assert.equal(breaker.tombstones.get('c'), 15_000);
+});
+
+test('缩短锁定时长：shrinkLocks 立刻收紧已有锁，且跨进程合并覆盖旧的长锁', () => {
+	let clock = 1_000_000;
+	const oldLockMs = 60 * 60_000; // 60 min
+	const newLockMs = 30 * 60_000; // 30 min
+	const breaker = new CircuitBreaker({ failureThreshold: 1, lockMs: oldLockMs, now: () => clock });
+	breaker.recordFailure('k1');
+	const diskBefore = breaker.snapshot();
+	assert.equal(diskBefore.entries.k1.lockedUntil, 1_000_000 + oldLockMs);
+
+	// 过了 53 分钟（原本还剩 7 分钟）：把锁时长从 60 分钟改成 30 分钟 → 立刻到期进入 half-open。
+	clock = 1_000_000 + 53 * 60_000;
+	const changed = breaker.shrinkLocks(oldLockMs, newLockMs, clock);
+	assert.equal(changed, true);
+	assert.equal(breaker.entries.get('k1').lockedUntil, 1_000_000 + newLockMs);
+	assert.equal(breaker.state('k1', clock), BREAKER_STATES.HALF_OPEN);
+
+	// 跨进程合并：新缩短的锁必须覆盖磁盘上原本更晚的 60 分钟锁。
+	const merged = mergeBreakerSnapshots(diskBefore, breaker.snapshot());
+	assert.equal(merged.entries.k1.lockedUntil, 1_000_000 + newLockMs);
+
+	// 调大锁时长时不延长已有锁。
+	assert.equal(breaker.shrinkLocks(newLockMs, oldLockMs, clock), false);
+});

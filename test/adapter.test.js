@@ -1538,3 +1538,111 @@ test('探活超时按 TIMEOUT 归因并重新加锁，而不是误记成 ABORTED
 	assert.equal(adapter.breaker.state('p1\u0000m1', clock), BREAKER_STATES.OPEN);
 	assert.ok(warnings.some((line) => line.includes('probe failed for p1/m1 (TIMEOUT)')));
 });
+
+test('手动解锁与缩锁：unlockTarget / unlockAll 立刻持久化，调小 lockMs 立刻收紧已有锁', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'dsh-llm-resilience-ctrl-'));
+	const stateFile = join(dir, 'state.json');
+	let clock = 1_000_000;
+	const config = makeConfig([target('p1', 'm1'), target('p2', 'm2')], {
+		breaker: { failureThreshold: 1, lockMs: 60 * 60_000, stateFile },
+	});
+	const llm = createLlm({
+		'p1/m1': [[errorChunk('SERVER', 'down')]],
+		'p2/m2': [okAttempt('ok')],
+	});
+	const { adapter } = makeAdapter(config, llm, { now: () => clock });
+	await collect(adapter.stream(streamOptions));
+	await adapter.flushState();
+	assert.equal(adapter.breaker.state('p1\u0000m1', clock), BREAKER_STATES.OPEN);
+
+	// 53 分钟后把 lockMs 从 60min 改小到 30min → liveStatus 立刻收紧到 half-open。
+	clock += 53 * 60_000;
+	config.breaker.lockMs = 30 * 60_000;
+	const afterShrink = adapter.liveStatus();
+	assert.equal(afterShrink.targets[0].state, BREAKER_STATES.HALF_OPEN);
+
+	// 手动解锁单个 target 并持久化。
+	const afterUnlock = await adapter.unlockTarget('p1\u0000m1');
+	assert.equal(afterUnlock.targets[0].state, BREAKER_STATES.CLOSED);
+	assert.equal(JSON.parse(readFileSync(stateFile, 'utf8')).entries['p1\u0000m1'], undefined);
+
+	// 锁住两个再一键全部解锁。
+	adapter.breaker.recordFailure('p1\u0000m1');
+	adapter.breaker.recordFailure('p2\u0000m2');
+	const afterUnlockAll = await adapter.unlockAll();
+	assert.deepEqual(
+		afterUnlockAll.targets.map((row) => row.state),
+		[BREAKER_STATES.CLOSED, BREAKER_STATES.CLOSED],
+	);
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test('手动探活 probeTarget 与 HTTP 控制路由：成功恢复、失败记账、无定论放行、参数校验', async () => {
+	const { controlRoutes } = await import('../lib/index.js');
+	let clock = 10_000;
+	const llm = createLlm({
+		'p1/m1': [
+			[errorChunk('SERVER', 'down')], // 首次请求开锁
+			okAttempt('pong'), // 第 1 次手动探活：成功解锁
+			[errorChunk('RATE_LIMIT', '429')], // 第 2 次手动探活（健康态失败）：记一次失败
+			[errorChunk('EMPTY_RESPONSE', 'empty')], // 第 3 次手动探活（无定论）：解锁放行
+		],
+		'p2/m2': [okAttempt('b1')],
+	});
+	const config = makeConfig([target('p1', 'm1'), target('p2', 'm2')], {
+		breaker: {
+			failureThreshold: 1,
+			lockMs: 60_000,
+			probe: { enabled: true, background: false, timeoutMs: 1000, maxTokens: 1, prompt: 'ping' },
+		},
+	});
+	const { adapter } = makeAdapter(config, llm, { now: () => clock });
+	await collect(adapter.stream(streamOptions));
+	assert.equal(adapter.breaker.state('p1\u0000m1', clock), BREAKER_STATES.OPEN);
+
+	const routes = Object.fromEntries(controlRoutes(adapter).map((r) => [r.path, r]));
+
+	// GET /api/llm-resilience/status
+	const statusRes = await routes['/api/llm-resilience/status'].fetch(new Request('http://localhost/api/llm-resilience/status'));
+	assert.equal(statusRes.status, 200);
+	const statusJson = await statusRes.json();
+	assert.equal(statusJson.ok, true);
+	assert.equal(statusJson.runtime.targets[0].state, BREAKER_STATES.OPEN);
+
+	// POST /api/llm-resilience/probe — 成功解锁
+	const probeOkRes = await routes['/api/llm-resilience/probe'].fetch(
+		new Request('http://localhost/api/llm-resilience/probe', {
+			method: 'POST',
+			body: JSON.stringify({ key: 'p1\u0000m1' }),
+		}),
+	);
+	assert.equal(probeOkRes.status, 200);
+	const probeOk = await probeOkRes.json();
+	assert.equal(probeOk.result.outcome, 'success');
+	assert.equal(probeOk.runtime.targets[0].state, BREAKER_STATES.CLOSED);
+
+	// POST /api/llm-resilience/probe — 确定性失败（因 failureThreshold=1，重新开锁）
+	const probeFail = await adapter.probeTarget('p1\u0000m1');
+	assert.equal(probeFail.outcome, 'failed');
+	assert.equal(probeFail.code, 'RATE_LIMIT');
+	assert.equal(probeFail.runtime.targets[0].state, BREAKER_STATES.OPEN);
+
+	// POST /api/llm-resilience/probe — 无定论（EMPTY_RESPONSE）放行解锁
+	const probeInconclusive = await adapter.probeTarget('p1\u0000m1');
+	assert.equal(probeInconclusive.outcome, 'inconclusive');
+	assert.equal(probeInconclusive.runtime.targets[0].state, BREAKER_STATES.CLOSED);
+
+	// 400 / 404 校验
+	const badUnlock = await routes['/api/llm-resilience/unlock'].fetch(
+		new Request('http://localhost/api/llm-resilience/unlock', { method: 'POST', body: '{}' }),
+	);
+	assert.equal(badUnlock.status, 400);
+
+	const notFoundProbe = await routes['/api/llm-resilience/probe'].fetch(
+		new Request('http://localhost/api/llm-resilience/probe', {
+			method: 'POST',
+			body: JSON.stringify({ key: 'missing\u0000model' }),
+		}),
+	);
+	assert.equal(notFoundProbe.status, 404);
+});
