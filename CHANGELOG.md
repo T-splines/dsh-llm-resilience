@@ -4,6 +4,57 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.5] - 2026-12-09
+
+### Added
+
+- **Manual probe and unlock controls in Live State (`Probe now`, `Unlock`, `Unlock all`).**
+  Registered optional HTTP control routes (`GET /api/llm-resilience/status`,
+  `POST /api/llm-resilience/unlock`, `POST /api/llm-resilience/probe`) via `connection` so
+  users can immediately probe or unlock any circuit-broken target directly from the UI with
+  inline per-row feedback and immediate `state.json` tombstone persistence.
+- **Dedicated Settings tab (`settings.section`, `llm-fallback`) and plugin-detail jump button.**
+  The full configuration form now lives directly inside DSH **Settings → Model fallback chain**
+  (right after Models) with no README wall above it. Clicking `Configure chain` from
+  `Settings → Models` switches directly to this tab; the plugin detail page keeps its config
+  form and adds a `Jump to config` action button in the header.
+
+### Changed
+
+- **Shortening `lockMinutes` (`lockMs`) immediately clamps active locks.**
+  Reducing the lock duration now recalculates `min(oldLockedUntil, lockStart + newLockMs)`
+  on existing locked entries (transitioning already-elapsed locks straight to `half-open`)
+  and persists the tightened timestamp so cross-process merges honor the shorter lock.
+  Persisted `state.json` is also loaded on plugin startup (`apply()`), so active locks show
+  up immediately without waiting for the first chat turn.
+- **Simplified circuit-breaker recovery configuration and layout hierarchy.**
+  Merged the dual probe toggles (`probe.enabled` + `probe.background`) into a single 3-way
+  **Recovery after lock expires** selector (`sync` / `background` / `none`) with a dynamic
+  1-line explanation; tucked `probe.timeoutMs`, `probe.maxTokens`, `probe.prompt`, and
+  `stateFile` into a default-collapsed **Advanced parameters** disclosure (auto-expanded when
+  any advanced field has a validation error); and moved **Live state** to the top of the card
+  right below the enable switch.
+
+### 新增（中文）
+- **运行状态新增「立即探活」「手动解锁」「全部解锁」控制**：通过可选注入 `connection`
+  注册控制路由（`GET /api/llm-resilience/status`、`POST /api/llm-resilience/unlock`、
+  `POST /api/llm-resilience/probe`），无需等待熔断倒计时结束即可在界面直接触发单目标探活
+  或强制解锁，附带行内结果反馈并立刻写入 `state.json`（含 tombstone，跨进程不复活旧锁）。
+- **新增「设置 → 模型回退链」独立页签，插件详情页顶部新增「跳到配置」按钮**：打开设置即可
+  直达实时状态与目标链配置，不再被插件详情页上方的大段 README 挡住；从「设置 → 模型」点击
+  「配置回退链」会直接在弹窗内切到该页签，插件详情页仍保留完整配置区并可在顶部一键直达。
+
+### 变更（中文）
+- **缩短锁定时长（`lockMinutes`）立刻收紧已有锁，且启动即加载持久化熔断状态**：调小锁定时长
+  并保存后，已在锁定中的目标会立即按 `min(旧到期时间, 锁定起点 + 新时长)` 重算（已到期的直接
+  进入 `half-open` 并落盘覆盖旧长锁）；插件启动时即同步读取 `state.json`，打开界面即可看到
+  真实锁定状态，不再等到第一次对话才加载。
+- **精简熔断恢复配置并优化页面层次**：将原先容易混淆的两个探活开关合并为「锁到期后的恢复方式」
+  三选一下拉框（`先同步探活再恢复` / `后台探活，不阻塞当前请求` / `不探活，到期直接放行`）并配
+  动态一句话说明；将「探活超时」「探活 maxTokens」「探活 prompt」「状态文件路径」收进默认折叠
+  的「高级参数」（有校验报错时自动展开）；将「运行状态」置顶到启用开关正下方，打开页面第一眼
+  就能看状态、点探活、点解锁。
+
 ## [0.6.4] - 2026-12-06
 
 ### Added
