@@ -1646,3 +1646,99 @@ test('手动探活 probeTarget 与 HTTP 控制路由：成功恢复、失败记�
 	);
 	assert.equal(notFoundProbe.status, 404);
 });
+
+test('maxTokens 聚合与按目标校准：未全员声明时不泄漏高上限，显式超限时按目标下调，范围 400 可 fallback', async () => {
+	// 场景 A：glm 未声明 defaultMaxTokens，deepseek-official 声明 256000 → 合成模型不上报 defaultMaxTokens，
+	// 避免宿主把 256000 物化到 glm 上导致 400 code 1210。
+	const llmA = createLlm(
+		{
+			'glm/glm-5.4': [okAttempt('from-glm')],
+			'deepseek-official/deepseek-flash': [okAttempt('from-ds')],
+		},
+		{
+			'glm/glm-5.4': { provider: 'glm', id: 'glm-5.4', name: 'glm-5.4', context: { contextWindow: 1_000_000 } },
+			'deepseek-official/deepseek-flash': {
+				provider: 'deepseek-official',
+				id: 'deepseek-flash',
+				name: 'deepseek-flash',
+				context: { contextWindow: 1_000_000 },
+				defaultMaxTokens: 256_000,
+			},
+		},
+	);
+	const { adapter: adapterA } = makeAdapter(
+		makeConfig([target('glm', 'glm-5.4'), target('deepseek-official', 'deepseek-flash')]),
+		llmA,
+	);
+	const infoA = await adapterA.resolveModel('fallback', 'auto');
+	assert.equal(infoA.defaultMaxTokens, undefined, '存在未声明 defaultMaxTokens 的 target 时不得合成默认上限');
+
+	// 场景 B：调用方显式传 maxTokens=256000，target 声明上限 131072 → 派发前下调为 131072；
+	// 若调用方传更小值 4096 → 保持 4096，不上调。
+	const events = [];
+	const llmB = createLlm(
+		{ 'zai-coding-cn/glm-5.4': [okAttempt('clamped'), okAttempt('kept')] },
+		{
+			'zai-coding-cn/glm-5.4': {
+				provider: 'zai-coding-cn',
+				id: 'glm-5.4',
+				name: 'glm-5.4',
+				defaultMaxTokens: 131_072,
+			},
+			'deepseek-official/deepseek-flash': {
+				provider: 'deepseek-official',
+				id: 'deepseek-flash',
+				name: 'deepseek-flash',
+				defaultMaxTokens: 256_000,
+			},
+		},
+	);
+	const { adapter: adapterB } = makeAdapter(
+		makeConfig([target('zai-coding-cn', 'glm-5.4'), target('deepseek-official', 'deepseek-flash')]),
+		llmB,
+		{ recordSession: (_sid, ev) => events.push(ev) },
+	);
+	const infoB = await adapterB.resolveModel('fallback', 'auto');
+	assert.equal(infoB.defaultMaxTokens, 131_072, '全员声明时仍取最小上限');
+
+	await collect(adapterB.stream({ ...streamOptions, sessionId: 's1', maxTokens: 256_000 }));
+	assert.equal(llmB.calls[0].maxTokens, 131_072);
+	assert.ok(
+		events.some(
+			(ev) => ev.kind === 'maxTokens' && ev.requested === 256_000 && ev.effective === 131_072 && ev.reason === 'clamped',
+		),
+	);
+
+	await collect(adapterB.stream({ ...streamOptions, sessionId: 's1', maxTokens: 4096 }));
+	assert.equal(llmB.calls[1].maxTokens, 4096, '只下调、不上调');
+
+	// 场景 C：调用方显式传 maxTokens=256000，target 1 未声明上限且上游返回 400 code 1210 →
+	// 自动 fallback 到链上下一个健康 target，而不是整链 FAIL。
+	const llmC = createLlm(
+		{
+			'glm/glm-5.4': [
+				[errorChunk('INVALID_REQUEST', '400: {"code":"1210","message":"max_tokens参数非法：限制数值范围[1,131072]"}')],
+			],
+			'deepseek-official/deepseek-flash': [okAttempt('recovered-on-ds')],
+		},
+		{
+			'glm/glm-5.4': { provider: 'glm', id: 'glm-5.4', name: 'glm-5.4' },
+			'deepseek-official/deepseek-flash': {
+				provider: 'deepseek-official',
+				id: 'deepseek-flash',
+				name: 'deepseek-flash',
+				defaultMaxTokens: 256_000,
+			},
+		},
+	);
+	const { adapter: adapterC } = makeAdapter(
+		makeConfig([target('glm', 'glm-5.4'), target('deepseek-official', 'deepseek-flash')]),
+		llmC,
+	);
+	const chunksC = await collect(adapterC.stream({ ...streamOptions, maxTokens: 256_000 }));
+	assert.equal(chunksC.at(-1).reason.kind, 'stop');
+	assert.deepEqual(
+		llmC.calls.map((c) => `${c.provider}/${c.model}:${c.maxTokens}`),
+		['glm/glm-5.4:256000', 'deepseek-official/deepseek-flash:256000'],
+	);
+});

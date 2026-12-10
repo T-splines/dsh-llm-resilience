@@ -595,3 +595,47 @@ test('缩短锁定时长：shrinkLocks 立刻收紧已有锁，且跨进程合�
 	// 调大锁时长时不延长已有锁。
 	assert.equal(breaker.shrinkLocks(newLockMs, oldLockMs, clock), false);
 });
+
+test('错误分类：目标级 max_tokens 范围 400（如 bigmodel 1210）归类为 fallback，真实请求错误仍 fail', () => {
+	const bigmodel = {
+		code: 'INVALID_REQUEST',
+		message: '400: {"code":"1210","message":"max_tokens参数非法：限制数值范围[1,131072]"}',
+	};
+	assert.deepEqual(classifyFailure(bigmodel), {
+		action: ACTIONS.FALLBACK,
+		code: 'INVALID_REQUEST',
+		reason: 'parameter-range',
+	});
+
+	for (const message of [
+		'400: max_tokens must be <= 8192',
+		'400: invalid_request_error: max_completion_tokens exceeds model limit of 16384',
+		'400: max_output_tokens is out of range [1, 65536]',
+	]) {
+		assert.deepEqual(classifyFailure({ code: 'INVALID_REQUEST', message }), {
+			action: ACTIONS.FALLBACK,
+			code: 'INVALID_REQUEST',
+			reason: 'parameter-range',
+		});
+	}
+
+	// 真实请求错误（工具 schema / 缺字段）仍然 fail，不能误走 fallback。
+	assert.equal(
+		classifyFailure({ code: 'INVALID_REQUEST', message: '400: {"error":{"message":"tools[0]: missing field `type`"}}' })
+			.action,
+		ACTIONS.FAIL,
+	);
+
+	// 宿主上下文恢复协议即使提及 max_tokens 也绝不能被吞掉。
+	assert.deepEqual(
+		classifyFailure({ code: 'CONTEXT_WINDOW_EXCEEDED', message: 'max_tokens exceeds context limit' }),
+		{ action: ACTIONS.FAIL, code: 'CONTEXT_WINDOW_EXCEEDED', reason: 'host-recovery' },
+	);
+
+	// 显式 codeActions 覆盖优先于参数范围识别。
+	assert.deepEqual(classifyFailure(bigmodel, { INVALID_REQUEST: 'fail' }), {
+		action: ACTIONS.FAIL,
+		code: 'INVALID_REQUEST',
+		reason: 'override',
+	});
+});
