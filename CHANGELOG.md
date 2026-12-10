@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.6] - 2026-12-10
+
+### Fixed
+
+- **Stop leaking a high-cap target's `defaultMaxTokens` onto targets that did not declare one.**
+  `aggregateModelInfo()` now reports `defaultMaxTokens` only when **every** enabled target
+  declares a positive `defaultMaxTokens`. Previously, an undeclared target (such as a custom
+  `glm-5.4` profile without `maxTokens`) was filtered out of the `Math.min`, causing the host
+  to materialize another target's higher default (e.g. `deepseek-official`'s `256000`) onto
+  the wire and trigger `400 {"code":"1210","message":"max_tokens参数非法：限制数值范围[1,131072]"}`.
+  Leaving `defaultMaxTokens` unset on mixed chains lets `dsh-llm` apply each target's own
+  default independently (or omit `max_tokens` when undeclared, matching direct calls).
+- **Per-target `maxTokens` clamping before dispatch.**
+  When a caller explicitly passes `options.maxTokens`, `attemptOnce()` now clamps it down to
+  the target's declared `defaultMaxTokens` (`min(requested, cap)`, never raising) and records
+  a `plugin:llm-fallback` (`kind: "maxTokens"`, `reason: "clamped"`) diagnostic event.
+- **Target-level `max_tokens` range 400 errors now fail over instead of terminating the chain.**
+  `classifyFailure()` now recognizes `max_tokens` / `max_completion_tokens` / `max_output_tokens`
+  range/limit rejections under ambiguous 4xx codes (`INVALID_REQUEST`, `PI_AI_ERROR`, `UNKNOWN`)
+  and classifies them as `fallback` (`reason: "parameter-range"`), while keeping genuine
+  request errors (malformed tool schemas, missing fields), `CONTEXT_WINDOW_EXCEEDED`, and
+  explicit `codeActions` overrides untouched.
+
+### 修复（中文）
+- **修复聚合 `defaultMaxTokens` 泄漏到未声明上限的目标导致 400（如 bigmodel `code: 1210`）**：
+  `aggregateModelInfo()` 现改为**仅当链上每条启用的 target 都显式声明了 `defaultMaxTokens`
+  时才上报聚合下限**。混合链中只要有未声明上限的 target，合成模型不再上报 `defaultMaxTokens`，
+  避免宿主把其他高上限 target（如 `deepseek-official` 的 `256000`）强行物化到低上限 target
+  （如 `131072`）的请求里；派发时由宿主按每个 target 自身配置分别补齐（未声明的则与直连一致不传
+  `max_tokens`）。
+- **新增派发前按 target 下调 `maxTokens`**：当调用方显式传入 `options.maxTokens` 时，
+  `attemptOnce()` 在派发前会按目标声明的 `defaultMaxTokens` 向下裁剪（只下调、不上调），并写一条
+  `plugin:llm-fallback`（`kind: "maxTokens"`、`reason: "clamped"`）会话记录便于追踪。
+- **目标级 `max_tokens` 范围 400 改为 `fallback` 而非终止整条链**：`classifyFailure()` 现将
+  `INVALID_REQUEST` / `PI_AI_ERROR` / `UNKNOWN` 中命中 `max_tokens` 范围/上限拒绝的错误归类为
+  `fallback`（`reason: "parameter-range"`），确保即使调用方显式传入超限 `maxTokens` 也能顺利
+  切到下一个健康 target；真正的请求结构错误、`CONTEXT_WINDOW_EXCEEDED` 与显式 `codeActions`
+  覆盖行为保持不变。
+
 ## [0.6.5] - 2026-12-09
 
 ### Added
