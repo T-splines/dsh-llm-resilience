@@ -519,3 +519,33 @@ test('createRetryEmitter: 并发请求跨 step 边界时不再向新 step 追加
 	assert.equal(session.log.filter((e) => e.type === 'llm/retry').length, 1);
 	assert.equal(findRetryChainViolation(session.log), null);
 });
+
+test('createRetryEmitter: 超出 maxSessions / maxChains 上限时淘汰最老条目且后续仍安全', () => {
+	const sessionsMap = new Map();
+	const make = (id) => {
+		const s = fakeSession([
+			{ type: 'turn/start', data: { turn: 1 } },
+			{ type: 'step/start', data: { turn: 1, step: 1 } },
+			requestHeader(),
+		]);
+		s.id = id;
+		sessionsMap.set(id, s);
+		return s;
+	};
+	const emit = createRetryEmitter({ get: (id) => sessionsMap.get(id) }, undefined, {
+		maxSessions: 2,
+		maxChains: 2,
+	});
+	const s1 = make('s1');
+	const s2 = make('s2');
+	const s3 = make('s3');
+	assert.equal(emit('s1', { kind: 'retry', chainId: 'c1', attempt: 1, delayMs: 10, code: 'TIMEOUT' }).emitted, true);
+	assert.equal(emit('s2', { kind: 'retry', chainId: 'c2', attempt: 1, delayMs: 10, code: 'TIMEOUT' }).emitted, true);
+	assert.equal(emit('s3', { kind: 'retry', chainId: 'c3', attempt: 1, delayMs: 10, code: 'TIMEOUT' }).emitted, true);
+	// s1|c1 已被淘汰，其后续 attempt=2 必须被拒（不会跳号写坏 s1 日志），且新链仍可正常写
+	assert.equal(emit('s1', { kind: 'retry', chainId: 'c1', attempt: 2, delayMs: 10, code: 'TIMEOUT' }).emitted, false);
+	assert.equal(emit('s1', { kind: 'retry', chainId: 'c1-new', attempt: 1, delayMs: 10, code: 'TIMEOUT' }).emitted, true);
+	for (const s of [s1, s2, s3]) {
+		assert.equal(findRetryChainViolation(s.log), null);
+	}
+});

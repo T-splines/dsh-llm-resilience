@@ -412,7 +412,30 @@ PY
 	fi
 }
 
-SCENARIOS=(baseline upstream400 genuine400 transient500 exhausted malformed effort-map effort-omit probe-refail drop drop-mid-tool breaker context-overflow context-recovery)
+# ── 同一步多链重试 + 宿主 V4 冷读校验（2026-12-11 线上损坏事故回归）─────────
+run_multi_chain_cold_read() {
+	local name="同一步多链重试（fake-a 耗尽 -> fake-b 重试后成功）+ 宿主 V4 冷读校验"
+	rm -f "$STATE" "$WORK"/fake-*.log
+	local problems=()
+
+	_start_servers "500" "500,ok"
+	local out
+	out="$(_answer)"
+	_stop_servers
+
+	grep -q "pong-from-$PORT_B" <<<"$out" || problems+=("未回退到 fake-b 并成功作答: $(head -c 140 <<<"$out")")
+
+	local verify_out
+	if ! verify_out="$(node "$REPO/e2e/verify-sessions.mjs" --dsh-home "$DSH_HOME" --dsh-bin "$DSH_BIN" --min-sessions 1 --require-event llm/retry --require-event llm/retry-started 2>&1)"; then
+		problems+=("冷读校验未通过: $verify_out")
+	fi
+
+	if [ "${#problems[@]}" -eq 0 ]; then ok "$name（${verify_out:-ok}）"; else
+		bad "$name"; local p; for p in "${problems[@]}"; do printf '      %s\n' "$p"; done
+	fi
+}
+
+SCENARIOS=(baseline upstream400 genuine400 transient500 exhausted malformed effort-map effort-omit probe-refail drop drop-mid-tool breaker multi-chain-retry context-overflow context-recovery)
 
 main() {
 	section "准备：独立 DSH_HOME + 临时 profile + 装插件"
@@ -460,6 +483,9 @@ main() {
 	if [ -z "$only" ] || [ "$only" = breaker ]; then
 		run_breaker_lifecycle
 	fi
+	if [ -z "$only" ] || [ "$only" = multi-chain-retry ]; then
+		run_multi_chain_cold_read
+	fi
 	# 上下文真的超了：provider 用 400 + context_length_exceeded 报告。宿主认得出这句话
 	# （isContextWindowExceededError），关键是 pi-ai 看到字面 400 后有没有把它归成
 	# INVALID_REQUEST —— 归错了宿主就不会压缩恢复。实测（2026-12-02）：code 原样是
@@ -479,6 +505,15 @@ main() {
 	if [ "$only" = context-recovery ] || { [ -z "$only" ] && [ "${E2E_HOST_RECOVERY:-}" = "1" ]; }; then
 		run_case "上下文超了 -> 宿主经链压缩 -> 重试成功，fake-b 全程不被打扰" \
 			"400context,ok,ok" ok 8799 0
+	fi
+
+	section "全量会话日志冷读门禁"
+	local gate_out
+	if gate_out="$(node "$REPO/e2e/verify-sessions.mjs" --dsh-home "$DSH_HOME" --dsh-bin "$DSH_BIN" --min-sessions 1 2>&1)"; then
+		ok "$gate_out"
+	else
+		bad "全量会话日志冷读校验失败"
+		printf '      %s\n' "$gate_out"
 	fi
 
 	printf '\n\033[1m结果：%d 通过，%d 失败\033[0m\n' "$pass" "$fail"

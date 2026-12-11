@@ -135,3 +135,16 @@ test('readStateFileSync：缺失返回 undefined，损坏返回 undefined 并告
 	assert.equal(warnings.length, 1);
 	rmSync(dir, { recursive: true, force: true });
 });
+
+test('rename 失败时自动清理临时文件，不残留 .tmp-*', async () => {
+	const { mkdirSync, readdirSync } = await import('node:fs');
+	const dir = tempDir();
+	const targetAsDir = join(dir, 'state.json');
+	mkdirSync(targetAsDir);
+	await assert.rejects(
+		() => writeStateFileMerged(targetAsDir, { version: 1, entries: { a: entry() }, cleared: {} }, { logger: { warn: () => {} } }),
+	);
+	const leftovers = readdirSync(dir).filter((name) => name.includes('.tmp-'));
+	assert.deepEqual(leftovers, [], '失败后不得残留临时文件');
+	rmSync(dir, { recursive: true, force: true });
+});
