@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.7] - 2026-12-11
+
+### Fixed
+
+- **Retry events no longer corrupt stored sessions on reopen after fallback, restart, or concurrent side requests.**
+  DSH validates `llm/retry` and `llm/retry-started` chains only when a stored session is reopened
+  (not on append): one chain is `(turn, step, provider, policyKey)` with `retry` counting strictly
+  `1, 2, 3…` under one session-unique `retryId`, `provider` must match the open `request/header`,
+  and each `llm/retry-started` must pair once with an earlier scheduled attempt at the same
+  coordinates. The emitter previously wrote a constant `policyKey` and a process-local counter
+  as `retryId`, which caused reopen failures (`llm/retry skips its policy attempt sequence`) after
+  falling back to a second target inside the same step or colliding across restarts.
+  - Each retry chain now gets its own UUID-backed `retryId` and `policyKey`.
+  - The emitter now tracks the latest `request/header` provider and skips emitting `llm/retry`
+    when no header is present or the open provider differs (e.g., when a title or compaction
+    request routes through `fallback` while the main conversation uses a direct provider).
+  - Each chain locks its initial `(turn, step, provider)` and enforces strict `lastAttempt + 1`
+    progression (updating state only after `session.append` succeeds), preventing cross-step
+    writes from concurrent requests or skipped sequence numbers after transient append failures.
+  - `llm/retry-started` is emitted at most once per scheduled attempt and reuses the scheduled
+    coordinates; `findRetryChainViolation(log)` replays the host validator rules in unit tests.
+
+### 修复（中文）
+- **修复 `llm/retry` 事件在同一步 fallback、进程重启或并发副请求场景下导致会话日志「重开即损坏」**：
+  DSH 仅在重开会话（冷读）时校验 `llm/retry` / `llm/retry-started` 的链式关系，追加时不校验。
+  一条重试链定义为 `(turn, step, provider, policyKey)`，链内 `retry` 必须从 1 连续递增且共用
+  全日志唯一的 `retryId`，`provider` 必须与最近一条 `request/header` 一致，`llm/retry-started`
+  必须与更早同坐标的 `llm/retry` 一一配对且不可重复。此前发射器使用常量 `policyKey` 与进程内自增
+  序号，导致同一步内 fallback 到下一个 target 时触发 `llm/retry skips its policy attempt sequence`，
+  或在进程重启后 `retryId` 撞车。
+  - 每条重试链现分配基于 UUID 的独立 `retryId` 与 `policyKey`。
+  - 增量扫描同步跟踪最近一条 `request/header` 的 `provider`，缺失或不匹配时（如主对话直连、
+    标题生成或压缩摘要走 `fallback`）静默降级不发射 `llm/retry`，仅保留 `plugin:llm-fallback` 记录。
+  - 每条链锁定首次成功写入时的 `(turn, step, provider)` 并严格按 `lastAttempt + 1` 递增，
+    防止并发请求跨 `step` 续写或单次 `append` 抛错后后续跳号写入。
+  - `llm/retry-started` 仅在对应序号的 `llm/retry` 成功写入且尚未启动过时发射，沿用其坐标；
+    新增 `findRetryChainViolation(log)` 完整回放宿主规则并补充回归测试。
+
 ## [0.6.6] - 2026-12-10
 
 ### Fixed
