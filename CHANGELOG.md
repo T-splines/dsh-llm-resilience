@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.8] - 2026-12-11
+
+### Fixed
+
+- **Bound in-memory retry emitter maps (`lib/session-log.js`)**: `createRetryEmitter()` now enforces FIFO caps (`DEFAULT_MAX_SESSIONS = 1000`, `DEFAULT_MAX_CHAINS = 4000`, configurable via `options`) on its `states` and `chains` Maps to prevent unbounded memory growth in long-running processes.
+- **Clean up temporary state files on write/rename failure (`lib/state-file.js`)**: `writeStateFile()` now unlinks its `.tmp-*` file on `writeFile`/`rename` errors before rethrowing so failed writes never leave stray temp files behind.
+
+### Testing
+
+- Added unit regression tests for retry emitter Map eviction and temp-file cleanup (162/162 passing).
+- Added real-host V4 cold-read session log verification (`e2e/verify-sessions.mjs`) and the `multi-chain-retry` E2E scenario (`fake-a` exhausted → `fake-b` retry succeeds) plus a final full-sweep cold-read gate in `e2e/run.sh`.
+
 ## [0.6.7] - 2026-12-11
 
 ### Fixed
