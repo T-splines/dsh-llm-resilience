@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.9] - 2026-12-14
+
+### Fixed & Compatible
+
+- **DSH `0.3.x` compatibility (`0.3.0-rc.2`)**:
+  - Widened `engines.dsh`, `@deepseek-ai/dsh-llm`, and `@deepseek-ai/dsh-session` peer ranges to `>=0.2.1-0 <0.4.0-0` (dropping the `<0.3.0-0` cap).
+  - Resolved `appendPluginRecord` dual-compatibly in `lib/session-log.js` (`@deepseek-ai/dsh-session` on `0.2.x`, falling back to `@deepseek-ai/dsh-session-store` on `0.3.x`, with safe guard when unavailable).
+  - Resolved the settings UI model catalog dual-compatibly in `lib/client.js` (`remote.models.catalog()` on `0.3.x` with fallback to `remote.session.modelCatalog()` on `0.2.x`, plus optional `ctx.inject(['remote.models'], ...)` retry on async mount).
+- **Verification**: All **163/163** unit tests, **15/15** isolated DSH `0.3.0-rc.2` E2E scenarios (including V4 session cold-read gate: 19 logs, 0 corrupt), and 4× dark/light Playwright UI + interaction checks pass cleanly.
+
+### 兼容与修复（中文）
+
+- **全面兼容 DSH `0.3.x`（基于 `0.3.0-rc.2` 实测）**：
+  - 将 `engines.dsh` 及 `peerDependencies` 中的 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-session` 放宽至 `>=0.2.1-0 <0.4.0-0`。
+  - `lib/session-log.js` 兼容 `appendPluginRecord` 在 `0.3.x` 迁至 `@deepseek-ai/dsh-session-store` 的变更（`0.2.x` / `0.3.x` 双路径按需解析）。
+  - `lib/client.js` 的 `useCatalogService` 优先调用 `0.3.x` 新增的 `remote.models.catalog()` 并回退兼容 `0.2.x` 的 `remote.session.modelCatalog()`，同时挂载可选 `ctx.inject(['remote.models'])` 异步重拉，修复设置页在 `0.3.0-rc.2` 下提示「模型目录加载失败」与无法保存的问题。
+- **验证**：全部 **163/163** 单元测试、**15/15** 真实隔离宿主 E2E 场景（含 19 份 V4 会话冷读门禁 0 损坏）、以及中英深浅双主题 4 组 Playwright UI 与交互测试全部通过。
+
 ## [0.6.8] - 2026-12-11
 
 ### Fixed
