@@ -392,3 +392,25 @@ test('锁到期恢复方式三态映射与草稿往返一致', () => {
 	assert.deepEqual(helpers.applyProbeMode('background'), { probeEnabled: true, probeBackground: true });
 	assert.deepEqual(helpers.applyProbeMode('none'), { probeEnabled: false, probeBackground: false });
 });
+
+test('目录遥测接口兼容 remote.models.catalog (0.3.x) 与 remote.session.modelCatalog (0.2.x)', async () => {
+	const v03Ctx = {
+		get(name) {
+			if (name === 'remote.models') return { catalog: async () => ({ ok: true, value: { groups: ['m'] } }) };
+			return undefined;
+		},
+		remote: { session: {} },
+	};
+	const fetch03 = helpers.resolveModelCatalogRemote(v03Ctx);
+	assert.equal(typeof fetch03, 'function');
+	assert.deepEqual(await fetch03(), { ok: true, value: { groups: ['m'] } });
+
+	const v02Ctx = {
+		remote: { session: { modelCatalog: async () => ({ ok: true, value: { groups: ['s'] } }) } },
+	};
+	const fetch02 = helpers.resolveModelCatalogRemote(v02Ctx);
+	assert.equal(typeof fetch02, 'function');
+	assert.deepEqual(await fetch02(), { ok: true, value: { groups: ['s'] } });
+
+	assert.equal(helpers.resolveModelCatalogRemote({ remote: { session: {} } }), null);
+});
