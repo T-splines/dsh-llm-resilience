@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.10] - 2026-12-24
+
+### Fixed
+
+- **Reactive self-healing for cross-provider tool-call history missing `thinking` / `reasoning_content` blocks (`lib/adapter.js`, `lib/policy.js`)**:
+  - When a target rejects cross-provider history before any content is delivered with HTTP 400 (`The content[].thinking in the thinking mode must be passed back to the API` or `Missing reasoning_content field in the assistant message`), `attemptOnce()` now clones only that target's request `messages`, prepends a minimal placeholder `{ type: 'reasoning', text: ' ' }` solely to historical `assistant` turns that have a `tool-call` without a `reasoning` block (stripping any stale `replayState` on patched turns), retries that target once, and logs a `plugin:llm-fallback` (`kind: "history-patch"`, `reason: "missing-thinking"`) session record. Normal requests and other targets remain completely untouched.
+  - `classifyFailure()` now classifies unhealed missing-thinking history 400s as `fallback` (`reason: "history-compat"`) instead of terminating the whole chain (`fail`), while keeping genuine request errors and explicit `codeActions` overrides unchanged.
+- **Verification**: All **165/165** unit tests and **15/15** isolated DSH `0.3.0-rc.5` E2E scenarios (including V4 session cold-read gate: 19 logs, 0 corrupt) pass cleanly.
+
+### 修复（中文）
+
+- **跨 provider 回退至 DeepSeek 时自动自愈缺失 `thinking` / `reasoning_content` 块的 tool-call 历史（`lib/adapter.js`、`lib/policy.js`）**：
+  - 当目标上游在尚未交付内容前因跨 provider 历史缺少 `thinking` / `reasoning_content` 返回 400（如 DeepSeek Messages API 的 `The content[].thinking in the thinking mode must be passed back to the API` 或 Chat Completions API 的 `Missing reasoning_content field in the assistant message`）时，`attemptOnce()` 仅克隆本次发往该 target 的 `messages` 副本，只为「含 `tool-call` 但缺少 `reasoning`」的历史 `assistant` 轮补一个最小占位 `{ type: 'reasoning', text: ' ' }`（并剥离对应轮的旧 `replayState` 避免块索引错位），立即原地重试 1 次并写入 `plugin:llm-fallback`（`kind: "history-patch"`、`reason: "missing-thinking"`）诊断记录；正常请求与其他 target 完全零侵入、零污染。
+  - 若补偿重试后该 target 仍报同一 400，`classifyFailure()` 将其归类为 `fallback`（`reason: "history-compat"`）继续尝试链上下一个 target，不再一棍子终止整条回退链；真正的请求结构错误与显式 `codeActions` 覆盖行为保持不变。
+- **验证**：全部 **165/165** 单元测试与 **15/15** 真实隔离宿主 DSH `0.3.0-rc.5` E2E 场景（含 19 份 V4 会话冷读门禁 0 损坏）全部通过。
+
 ## [0.6.9] - 2026-12-14
 
 ### Fixed & Compatible
