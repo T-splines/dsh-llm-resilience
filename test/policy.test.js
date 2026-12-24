@@ -639,3 +639,40 @@ test('错误分类：目标级 max_tokens 范围 400（如 bigmodel 1210）归�
 		reason: 'override',
 	});
 });
+
+test('错误分类：跨 provider 缺少 thinking/reasoning_content 的 400 归类为 history-compat fallback', () => {
+	const deepseekMessages = {
+		code: 'INVALID_REQUEST',
+		message:
+			'The `content[].thinking` in the thinking mode must be passed back to the API. (request_id: fcb5a60a-3d50-4cfe-b192-b2179cc832c9)',
+	};
+	assert.deepEqual(classifyFailure(deepseekMessages), {
+		action: ACTIONS.FALLBACK,
+		code: 'INVALID_REQUEST',
+		reason: 'history-compat',
+	});
+
+	const deepseekCompletions = {
+		code: 'INVALID_REQUEST',
+		message: '400: Missing `reasoning_content` field in the assistant message at message index 4.',
+	};
+	assert.deepEqual(classifyFailure(deepseekCompletions), {
+		action: ACTIONS.FALLBACK,
+		code: 'INVALID_REQUEST',
+		reason: 'history-compat',
+	});
+
+	// 显式覆盖仍然优先。
+	assert.deepEqual(classifyFailure(deepseekMessages, { INVALID_REQUEST: 'fail' }), {
+		action: ACTIONS.FAIL,
+		code: 'INVALID_REQUEST',
+		reason: 'override',
+	});
+
+	// 普通 400 不受影响。
+	assert.equal(
+		classifyFailure({ code: 'INVALID_REQUEST', message: '400: invalid JSON in request body' }).action,
+		ACTIONS.FAIL,
+	);
+});
+

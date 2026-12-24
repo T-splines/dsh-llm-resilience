@@ -1742,3 +1742,105 @@ test('maxTokens 聚合与按目标校准：未全员声明时不泄漏高上限�
 		['glm/glm-5.4:256000', 'deepseek-official/deepseek-flash:256000'],
 	);
 });
+
+test('跨 provider 历史缺少 thinking：仅对当前 target 补占位 reasoning 原地自愈 1 次，且不污染原历史与下一 target', async () => {
+	const missingThinkingErr = [
+		errorChunk(
+			'INVALID_REQUEST',
+			'The `content[].thinking` in the thinking mode must be passed back to the API. (request_id: fcb5a60a-3d50-4cfe-b192-b2179cc832c9)',
+		),
+	];
+
+	const makeHistory = () => [
+		userMessage('u1'),
+		{
+			role: 'assistant',
+			id: 'a-missing',
+			content: [
+				{ type: 'text', text: '现在处理文件末尾的测试用例。' },
+				{ type: 'tool-call', id: 'call_glm_1', name: 'edit', arguments: '{}' },
+			],
+			source: { kind: 'model', provider: 'glm', model: 'glm-5.4', replayState: { response: { kind: 'pi-ai' } } },
+		},
+		{ role: 'tool', id: 't1', content: [{ type: 'tool-result', id: 'call_glm_1', text: 'ok' }] },
+		{
+			role: 'assistant',
+			id: 'a-valid',
+			content: [
+				{ type: 'reasoning', text: 'already reasoned' },
+				{ type: 'tool-call', id: 'call_glm_2', name: 'edit', arguments: '{}' },
+			],
+			source: { kind: 'model', provider: 'glm', model: 'glm-5.4' },
+		},
+		{ role: 'tool', id: 't2', content: [{ type: 'tool-result', id: 'call_glm_2', text: 'ok' }] },
+	];
+
+	// 场景 A：DeepSeek 首次报 400 → 仅给 a-missing 补占位 reasoning 重试 1 次即成功，不改写原始 messages。
+	const historyA = makeHistory();
+	const eventsA = [];
+	const llmA = createLlm({
+		'deepseek-official/deepseek-flash': [missingThinkingErr, okAttempt('healed')],
+	});
+	const { adapter: adapterA } = makeAdapter(
+		makeConfig([target('deepseek-official', 'deepseek-flash')]),
+		llmA,
+		{ recordSession: (_sid, ev) => eventsA.push(ev) },
+	);
+
+	const chunksA = await collect(adapterA.stream({ ...streamOptions, sessionId: 's-heal', messages: historyA }));
+	assert.equal(chunksA.at(-1).reason.kind, 'stop');
+	assert.equal(llmA.calls.length, 2);
+	// 原始历史绝不能被原地修改。
+	assert.equal(historyA[1].content[0].type, 'text');
+	assert.ok(historyA[1].source.replayState !== undefined);
+	// 第 2 次调用只修补了缺失 reasoning 的那一轮，并剥离了旧 replayState；已有 reasoning 的轮保持不变。
+	assert.deepEqual(llmA.calls[1].messages[1].content[0], { type: 'reasoning', text: ' ' });
+	assert.equal(llmA.calls[1].messages[1].content.length, 3);
+	assert.equal('replayState' in llmA.calls[1].messages[1].source, false);
+	assert.equal(llmA.calls[1].messages[3].content.length, 2);
+	assert.equal(llmA.calls[1].messages[3].content[0].text, 'already reasoned');
+	assert.ok(
+		eventsA.some(
+			(ev) =>
+				ev.kind === 'history-patch' &&
+				ev.target === 'deepseek-official/deepseek-flash' &&
+				ev.reason === 'missing-thinking' &&
+				ev.patchedTurns === 1,
+		),
+	);
+	assert.equal(adapterA.breaker.entries.size, 0);
+
+	// 场景 B：补占位后该 target 仍报同一 400 → 最多重试 1 次后 fallback 到下一 target，且下一 target 收到未污染原历史。
+	const historyB = makeHistory();
+	const llmB = createLlm({
+		'deepseek-official/deepseek-flash': [missingThinkingErr, missingThinkingErr],
+		'anthropic/claude': [okAttempt('from-claude')],
+	});
+	const { adapter: adapterB } = makeAdapter(
+		makeConfig([target('deepseek-official', 'deepseek-flash'), target('anthropic', 'claude')]),
+		llmB,
+	);
+
+	const chunksB = await collect(adapterB.stream({ ...streamOptions, sessionId: 's-fb', messages: historyB }));
+	assert.equal(chunksB.at(-1).reason.kind, 'stop');
+	assert.deepEqual(
+		llmB.calls.map((c) => `${c.provider}/${c.model}`),
+		['deepseek-official/deepseek-flash', 'deepseek-official/deepseek-flash', 'anthropic/claude'],
+	);
+	assert.equal(llmB.calls[2].messages[1].content[0].type, 'text', '不得把占位 reasoning 泄漏给下一个 target');
+
+	// 场景 C：历史里根本没有缺失 reasoning 的 tool-call 轮 → 不浪费原地重试，直接按 history-compat fallback。
+	const cleanHistory = [userMessage('u1')];
+	const llmC = createLlm({
+		'deepseek-official/deepseek-flash': [missingThinkingErr],
+		'anthropic/claude': [okAttempt('direct-fallback')],
+	});
+	const { adapter: adapterC } = makeAdapter(
+		makeConfig([target('deepseek-official', 'deepseek-flash'), target('anthropic', 'claude')]),
+		llmC,
+	);
+	const chunksC = await collect(adapterC.stream({ ...streamOptions, messages: cleanHistory }));
+	assert.equal(chunksC.at(-1).reason.kind, 'stop');
+	assert.equal(llmC.calls.length, 2);
+});
+
