@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.11] - 2027-01-01
+
+### Compatible
+
+- **DSH `0.4.0` compatibility (`0.4.0-rc.2`)**:
+  - Widened `engines.dsh`, `@deepseek-ai/dsh-llm`, and `@deepseek-ai/dsh-session` peer ranges to `>=0.2.1-0 <0.4.1-0` (covering `0.4.0-rc.2` through `0.4.0` final while capping before `0.4.1-alpha.1`).
+- **Verification**: All **165/165** unit tests and **15/15** isolated DSH `0.4.0-rc.2` E2E scenarios (including V4 session cold-read gate: 19 logs, 0 corrupt) pass cleanly.
+
+### 兼容与验证（中文）
+
+- **兼容 DSH `0.4.0`（基于 `0.4.0-rc.2` 实测）**：
+  - 将 `engines.dsh` 及 `peerDependencies` 中的 `@deepseek-ai/dsh-llm`、`@deepseek-ai/dsh-session` 上限放宽至 `<0.4.1-0`（覆盖 `0.4.0-rc.2` 及 `0.4.0` 正式版，并在未验证的 `0.4.1-alpha.1` 分支前安全截断）。
+- **验证**：全部 **165/165** 单元测试与 **15/15** 真实隔离宿主 DSH `0.4.0-rc.2` E2E 场景（含 19 份 V4 会话冷读门禁 0 损坏）全部通过。
+
 ## [0.6.10] - 2026-12-24
 
 ### Fixed
